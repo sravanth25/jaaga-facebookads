@@ -72,3 +72,47 @@ Scroll to the instrumentation block.
 
 **Do not say:** "AI-powered", "seamless", "leveraging". **Do say:** the 2028 date,
 "synthetic", "simulated", "kill switch".
+
+---
+
+## Narration used in the generated cut (`nammakam-loom.mp4`, 2:24)
+
+This is the voiceover on the auto-generated walkthrough. It is a synthetic
+voice, not the candidate's. Use it as a written script if you re-record.
+
+**Act 1 — the gap (0:00–0:47)**
+
+> NIAT launched in May 2024, on a four-year programme. Nobody has graduated, and
+> nobody will before 2028. So the one thing a hesitant parent asks for — proof
+> that a student came out the other side — NIAT cannot show for another two
+> years. It also awards no degree. The host partner university does, and that is
+> usually a name the family has never heard of. Those two facts are the
+> bottom-of-funnel bottleneck, and no amount of top-of-funnel spend touches them.
+> The only proof that exists today is another parent who already made the same
+> bet. So I built the system that brokers that conversation. Four components, and
+> each one writes what the next one reads.
+
+**Act 2 — the agent (0:48–1:28)**
+
+> This is the matcher. It is a real tool-calling agent, not a chat window. This
+> lead is a single mother in Vijayawada. The counsellor's notes mention a fee
+> plan, and wanting her daughter closer to home. Nobody has told the agent which
+> objection that is. Watch it work. It classifies the objection from those notes,
+> then looks the host university up in thirty-three records scraped from NIAT's
+> own site, so it answers with a fact rather than something the model recalled.
+> Then it searches the consented advocate corpus, scores every candidate on
+> objection, language, district and host university, and writes the match.
+
+**Act 3 — the refusal, the broker, the metric (1:29–2:24)**
+
+> And it refused. The university this lead was routed to is not in the scraped
+> partner list, so it could not confirm where that campus is — which is exactly
+> what this mother was asking about. Below is a match it did make for her. The
+> brief for the parent is in Telugu; the advocate gets English, plus what they
+> must not say. The invite goes to both sides, labelled simulated — nothing here
+> reaches a real person. The counsellor logs the outcome of that call, and that is
+> what feeds the experiment underneath. The kill switch is checked before the
+> conversion metric. If fewer than thirty-five percent of parents accept the call,
+> the channel does not exist, and conversion is irrelevant. Treatment against a
+> real control arm, stage by stage. The system does not tell me the idea worked.
+> It tells me whether to kill it.
