@@ -13,7 +13,7 @@ the objection. Fixing the reasoning was the better build.
 
 ## Rate yourself out of 10. Why that number?
 
-7. The strategy is honest and the system is real — four components, a tool-calling
+**7/10.** The strategy is honest and the system is real — four components, a tool-calling
 agent, scraped partner data, a live link, a working chain from reasoning through
 to the metric that kills the experiment. That is the brief. I am holding back
 three points for things I know are soft: the advocate corpus is synthetic, so the
