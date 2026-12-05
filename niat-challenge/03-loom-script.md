@@ -1,7 +1,12 @@
 # Layer 3 — Loom script (under 3 minutes)
 
-Record at https://nammakam.vercel.app/ in one take. Screen + face. Do not
-rehearse it into a pitch; they can tell.
+Record at https://nammakam.vercel.app/ in one take. Do not rehearse it into a
+pitch; they can tell.
+
+**Face is optional.** The brief asks only for "a short Loom (max 3 min) showing
+it working end-to-end" — it never mentions a camera. Screen plus your voice
+meets it in full. Turn the camera on only if it makes you sound more natural,
+not less.
 
 ---
 
