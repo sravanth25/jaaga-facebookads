@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nammakam Proof Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+Telugu:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: a vertical narrative — one hard fact, then the pipeline that
+   answers it, then each component opened up, then the metric that kills it. */
+:root{
+  color-scheme: light;
+  --surface:#f1f5f4;
+  --paper:#ffffff;
+  --sunk:#e9efee;
+  --ink:#0f1f1e;
+  --ink-2:#4e6360;
+  --ink-3:#7c918e;
+  --rule:#d8e2e0;
+  --rule-2:#c2d1ce;
+  --accent:#00817b;
+  --accent-soft:#e2f1ef;
+  --ok:#11703c;
+  --warn:#9a5d06;
+  --bad:#ad3226;
+  --s1:#00928c;
+  --s2:#d1591f;
+  --r1:#63c4bc; --r2:#2caba2; --r3:#00908a; --r4:#006f6b; --r5:#064e4a;
+  --display:"Newsreader",Georgia,serif;
+  --body:"IBM Plex Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --te:"Noto Sans Telugu","Noto Sans",sans-serif;
+  --maxw:1120px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme: dark;
+    --surface:#0d1211; --paper:#141b1a; --sunk:#1b2423;
+    --ink:#e9f1ef; --ink-2:#9db0ad; --ink-3:#6f8481;
+    --rule:#24302e; --rule-2:#324240;
+    --accent:#2bb3a8; --accent-soft:#122a28;
+    --ok:#3fab6b; --warn:#d08a2a; --bad:#e06558;
+    --s1:#2bb3a8; --s2:#e9733a;
+    --r1:#b2e8e2; --r2:#73cdc5; --r3:#34b0a7; --r4:#00897f; --r5:#0b6762;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --surface:#0d1211; --paper:#141b1a; --sunk:#1b2423;
+  --ink:#e9f1ef; --ink-2:#9db0ad; --ink-3:#6f8481;
+  --rule:#24302e; --rule-2:#324240;
+  --accent:#2bb3a8; --accent-soft:#122a28;
+  --ok:#3fab6b; --warn:#d08a2a; --bad:#e06558;
+  --s1:#2bb3a8; --s2:#e9733a;
+  --r1:#b2e8e2; --r2:#73cdc5; --r3:#34b0a7; --r4:#00897f; --r5:#0b6762;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--surface); color:var(--ink);
+  font-family:var(--body); font-size:15px; line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 20px}
+h1,h2,h3{font-family:var(--display);font-weight:600;text-wrap:balance;margin:0}
+a{color:var(--accent)}
+.mono{font-family:var(--mono)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- masthead ---------- */
+header.top{border-bottom:1px solid var(--rule);background:var(--paper)}
+.mast{display:flex;align-items:flex-start;gap:24px;padding:26px 0 20px;flex-wrap:wrap}
+.mast h1{font-size:30px;letter-spacing:-.015em;line-height:1.1}
+.mast h1 .te{font-family:var(--te);font-size:25px;color:var(--ink-2);font-weight:400}
+.mast p{margin:7px 0 0;color:var(--ink-2);max-width:60ch;font-size:14px}
+.mast .grow{flex:1 1 300px;min-width:0}
+.themebtn{
+  font:inherit;font-size:12.5px;color:var(--ink-2);background:var(--paper);
+  border:1px solid var(--rule-2);border-radius:7px;padding:7px 13px;cursor:pointer;
+}
+.themebtn:hover{border-color:var(--accent);color:var(--accent)}
+.chips{display:flex;gap:7px;flex-wrap:wrap;padding:0 0 18px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;
+  letter-spacing:.015em;border:1px solid var(--rule-2);border-radius:999px;
+  padding:4px 10px;color:var(--ink-2);background:var(--surface);
+}
+.chip b{font-weight:600}
+.dot{width:6px;height:6px;border-radius:50%;flex:none}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad)}
+
+/* ---------- sticky nav ---------- */
+nav.jump{
+  position:sticky;top:0;z-index:20;background:var(--paper);
+  border-bottom:1px solid var(--rule);
+}
+nav.jump ul{display:flex;gap:0;list-style:none;margin:0;padding:0;overflow-x:auto}
+nav.jump a{
+  display:block;padding:11px 14px;font-size:12.5px;font-weight:500;color:var(--ink-2);
+  text-decoration:none;white-space:nowrap;border-bottom:2px solid transparent;
+}
+nav.jump a:hover{color:var(--accent);border-bottom-color:var(--rule-2)}
+
+/* ---------- the fact ---------- */
+.fact{padding:52px 0 44px;border-bottom:1px solid var(--rule)}
+.eyebrow{
+  font-size:11px;font-weight:600;letter-spacing:.11em;text-transform:uppercase;
+  color:var(--accent);margin:0 0 14px;
+}
+.fact h2{font-size:clamp(26px,3.6vw,40px);line-height:1.18;letter-spacing:-.02em;max-width:19ch}
+.fact .body{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;margin-top:22px}
+.fact p{margin:0 0 13px;color:var(--ink-2);max-width:58ch}
+.fact p strong{color:var(--ink);font-weight:600}
+.pull{
+  border-left:3px solid var(--accent);padding:3px 0 3px 16px;
+  font-family:var(--display);font-size:17px;line-height:1.45;color:var(--ink);
+}
+.pull cite{display:block;font-family:var(--body);font-size:11.5px;font-style:normal;
+  color:var(--ink-3);margin-top:9px;letter-spacing:.02em}
+
+/* ---------- pipeline ---------- */
+section{padding:44px 0;border-bottom:1px solid var(--rule)}
+.shead{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.shead h2{font-size:22px;letter-spacing:-.01em}
+.shead .tag{font-size:11px;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
+.sub{color:var(--ink-2);margin:0 0 24px;max-width:72ch;font-size:14px}
+
+.rail{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;align-items:stretch}
+.node{
+  background:var(--paper);border:1px solid var(--rule);padding:16px 16px 14px;
+  position:relative;display:flex;flex-direction:column;gap:9px;
+}
+.node + .node{border-left:none}
+.node:first-child{border-radius:10px 0 0 10px}
+.node:last-child{border-radius:0 10px 10px 0}
+.node .n{
+  font-family:var(--mono);font-size:10.5px;color:var(--accent);font-weight:500;
+  letter-spacing:.06em;
+}
+.node h3{font-size:15.5px;letter-spacing:-.005em}
+.node p{margin:0;font-size:12.5px;color:var(--ink-2);line-height:1.5}
+.node .count{
+  margin-top:auto;padding-top:11px;border-top:1px dashed var(--rule-2);
+  display:flex;align-items:baseline;gap:7px;
+}
+.node .count b{font-family:var(--display);font-size:25px;font-weight:600;letter-spacing:-.02em}
+.node .count span{font-size:11.5px;color:var(--ink-3)}
+.node .svc{display:flex;gap:5px;flex-wrap:wrap}
+.svc em{
+  font-style:normal;font-family:var(--mono);font-size:10px;letter-spacing:.02em;
+  background:var(--sunk);border:1px solid var(--rule);border-radius:4px;
+  padding:2px 6px;color:var(--ink-2);
+}
+.flowrow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:10px}
+.flowlab{
+  position:relative;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);
+  padding-left:14px;
+}
+.flowlab:first-child{visibility:hidden}
+.flowlab::before{
+  content:"→";position:absolute;left:0;top:-1px;color:var(--accent);font-family:var(--body);
+}
+@media (max-width:860px){
+  .rail,.flowrow{grid-template-columns:1fr}
+  .node{border-radius:10px!important;border-left:1px solid var(--rule)!important}
+  .node + .node{margin-top:8px}
+  .flowrow{display:none}
+}
+
+/* ---------- panels ---------- */
+.panel{background:var(--paper);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.panel + .panel{margin-top:16px}
+.phead{
+  display:flex;align-items:center;gap:11px;padding:13px 18px;
+  border-bottom:1px solid var(--rule);background:var(--sunk);flex-wrap:wrap;
+}
+.phead h3{font-size:14.5px}
+.phead .mono{font-size:11px;color:var(--ink-3)}
+.pbody{padding:18px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media (max-width:820px){.grid2{grid-template-columns:1fr}}
+
+/* tool list */
+.tools{display:grid;gap:7px;margin:0;padding:0;list-style:none}
+.tools li{
+  display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:baseline;
+  font-size:13px;padding:9px 11px;background:var(--sunk);border-radius:7px;
+  border:1px solid var(--rule);
+}
+.tools code{font-family:var(--mono);font-size:11.5px;color:var(--accent);font-weight:500}
+.tools span{color:var(--ink-2);font-size:12.5px}
+
+/* trace */
+.trace{background:var(--sunk);border:1px solid var(--rule);border-radius:9px;padding:4px}
+.step{
+  display:grid;grid-template-columns:22px 1fr;gap:10px;padding:9px 10px;
+  border-radius:6px;align-items:start;
+}
+.step + .step{border-top:1px solid var(--rule)}
+.step .k{
+  font-family:var(--mono);font-size:10px;color:var(--ink-3);padding-top:2px;
+}
+.step .ttl{font-family:var(--mono);font-size:12px;color:var(--ink);font-weight:500}
+.step .ttl em{font-style:normal;color:var(--accent)}
+.step .det{font-size:12px;color:var(--ink-2);margin-top:3px;line-height:1.5}
+.step.pending{opacity:.32}
+.step.active{background:var(--accent-soft)}
+.runbar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.runbtn{
+  font:inherit;font-size:13px;font-weight:500;color:#fff;background:var(--accent);
+  border:none;border-radius:7px;padding:8px 15px;cursor:pointer;
+}
+.runbtn:hover{filter:brightness(1.08)}
+.runbtn:disabled{opacity:.5;cursor:default}
+.runmeta{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+
+/* briefs */
+.brief{border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.btabs{display:flex;border-bottom:1px solid var(--rule);background:var(--sunk)}
+.btabs button{
+  font:inherit;font-size:12px;font-weight:500;background:none;border:none;cursor:pointer;
+  padding:9px 14px;color:var(--ink-2);border-bottom:2px solid transparent;
+}
+.btabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+.btext{padding:15px 16px;font-size:14px;line-height:1.75;color:var(--ink)}
+.btext.te{font-family:var(--te);line-height:1.95;font-size:14.5px}
+.rat{
+  margin-top:13px;padding:13px 15px;background:var(--sunk);border:1px solid var(--rule);
+  border-radius:8px;font-size:12.5px;color:var(--ink-2);line-height:1.6;
+}
+.rat b{color:var(--ink);font-weight:600}
+
+/* record diff */
+.rec{display:grid;gap:9px}
+.rec .row{display:grid;grid-template-columns:120px 1fr;gap:12px;font-size:12.5px;
+  padding-bottom:8px;border-bottom:1px solid var(--rule)}
+.rec .row:last-child{border-bottom:none;padding-bottom:0}
+.rec .lab{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);letter-spacing:.03em;
+  text-transform:uppercase;padding-top:2px}
+.rec .val{color:var(--ink)}
+.pillrow{display:flex;gap:5px;flex-wrap:wrap}
+.pill{font-size:11px;background:var(--accent-soft);color:var(--accent);border-radius:5px;
+  padding:2px 7px;font-weight:500}
+.raw{font-family:var(--te);font-size:13.5px;line-height:1.9;color:var(--ink-2);
+  background:var(--sunk);border-left:3px solid var(--rule-2);padding:11px 14px;border-radius:0 7px 7px 0}
+
+/* metrics */
+.meter{margin:4px 0 22px}
+.meterhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:9px}
+.meterhead h3{font-size:15px}
+.verdict{font-size:12.5px;font-weight:600;color:var(--ok);display:inline-flex;align-items:center;gap:6px}
+.track{height:9px;border-radius:5px;background:var(--sunk);position:relative;overflow:visible;border:1px solid var(--rule)}
+.fill{display:block;height:100%;border-radius:4px;background:var(--ok)}
+.thr{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--ink);border-radius:1px}
+.scale{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-3);margin-top:6px}
+.scale .mid{color:var(--ink-2);font-weight:500}
+
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:24px}
+@media (max-width:760px){.tiles{grid-template-columns:1fr}}
+.tile{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:15px 16px}
+.tile .lab{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600;
+  letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px}
+.swatch{width:9px;height:9px;border-radius:2px;flex:none;display:inline-block}
+.tile .big{font-family:var(--display);font-size:33px;font-weight:600;letter-spacing:-.025em;line-height:1}
+.tile .foot{font-size:11.5px;color:var(--ink-3);margin-top:6px}
+
+.funnel{display:grid;gap:7px}
+.frow{display:grid;grid-template-columns:168px 1fr 34px;gap:12px;align-items:center;font-size:12.5px}
+.fbar{height:21px;border-radius:4px;background:var(--sunk);position:relative;overflow:hidden}
+.fbar i{display:block;height:100%;border-radius:4px}
+.frow .v{font-family:var(--display);font-weight:600;font-size:15px;text-align:right}
+@media (max-width:640px){.frow{grid-template-columns:118px 1fr 28px;font-size:11.5px}}
+
+/* universities */
+.unis{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:7px;
+  max-height:252px;overflow-y:auto;padding-right:4px}
+.uni{background:var(--paper);border:1px solid var(--rule);border-radius:7px;padding:9px 11px}
+.uni b{display:block;font-size:12.5px;font-weight:500;line-height:1.35}
+.uni span{font-size:11px;color:var(--ink-3)}
+
+footer{padding:36px 0 54px;color:var(--ink-2);font-size:13px}
+footer .links{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+footer a{font-weight:500}
+.note{font-size:12px;color:var(--ink-3);max-width:70ch;line-height:1.6}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <div class="mast">
+      <div class="grow">
+        <h1>Nammakam <span class="te">నమ్మకం</span></h1>
+        <p>A bottom-of-funnel system for NIAT. It pairs a parent who stalled at counselling with a parent who already paid — same language, same district, same fear, same host university — and brokers the call between them.</p>
+      </div>
+      <button class="themebtn" id="themebtn" type="button">Dark mode</button>
+    </div>
+    <div class="chips">
+      <span class="chip"><i class="dot warn"></i>Synthetic advocate data</span>
+      <span class="chip"><i class="dot ok"></i>Agent live · <b>claude-opus-5-5</b></span>
+      <span class="chip"><i class="dot ok"></i>Supabase connected</span>
+      <span class="chip"><i class="dot warn"></i>WhatsApp simulated</span>
+      <span class="chip"><i class="dot ok"></i>33 universities scraped</span>
+    </div>
+  </div>
+</header>
+
+<nav class="jump">
+  <div class="wrap">
+    <ul>
+      <li><a href="#why">The gap</a></li>
+      <li><a href="#system">The system</a></li>
+      <li><a href="#agent">Matcher agent</a></li>
+      <li><a href="#harvester">Harvester</a></li>
+      <li><a href="#broker">Broker</a></li>
+      <li><a href="#experiment">Experiment</a></li>
+      <li><a href="#data">Public data</a></li>
+    </ul>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <div class="fact" id="why">
+    <p class="eyebrow">Why this system and not another one</p>
+    <h2>NIAT cannot show a graduate until 2028.</h2>
+    <div class="body">
+      <div>
+        <p>The first cohort entered in <strong>May 2024</strong> on a four-year program. Nobody has finished. The placement figures on the website carry a disclaimer saying they belong to NxtWave's other programs, not to this one.</p>
+        <p>NIAT also <strong>awards no degree</strong>. The host partner university does, and it is usually a name the family has never heard of.</p>
+        <p>Those two facts are the conversion bottleneck at the bottom of the funnel, and no amount of top-of-funnel spend touches them. The only proof that exists before 2028 is <strong>another parent who already made the same bet</strong> — and NIAT's own peer-proof product is tagged "Only Students".</p>
+      </div>
+      <div>
+        <div class="pull">
+          “NIAT is not a university or a degree-awarding body. NIAT is an upskilling initiative by NxtWave.”
+          <cite>NIAT's own disclaimer — returned verbatim by the agent's <span class="mono">get_university_facts</span> tool</cite>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="system">
+    <div class="shead"><h2>Four components, one chain</h2><span class="tag">Layer 3</span></div>
+    <p class="sub">Each component writes what the next one reads. Nothing here is a chat window — the agent calls tools, the broker writes to Postgres, and the outcome feeds the metric that decides whether the experiment continues.</p>
+
+    <div class="rail">
+      <div class="node">
+        <span class="n">01</span>
+        <h3>Harvester</h3>
+        <p>An enrolled parent sends a WhatsApp voice note. Gemini transcribes it natively; Claude turns the transcript into a structured, objection-indexed record.</p>
+        <div class="svc"><em>WhatsApp Cloud API</em><em>Gemini</em><em>Claude</em></div>
+        <div class="count"><b class="num">6</b><span>consented advocates</span></div>
+      </div>
+      <div class="node">
+        <span class="n">02</span>
+        <h3>Matcher agent</h3>
+        <p>Reads the counsellor's notes, classifies the objection, looks up real university facts, searches the corpus, then writes the match and both briefs.</p>
+        <div class="svc"><em>Claude tool-calling</em><em>Supabase</em></div>
+        <div class="count"><b class="num">2</b><span>matches written</span></div>
+      </div>
+      <div class="node">
+        <span class="n">03</span>
+        <h3>Broker</h3>
+        <p>Sends the invite to both sides in their own language, then records the structured outcome the counsellor reports back.</p>
+        <div class="svc"><em>WhatsApp Cloud API</em><em>Supabase</em><em>Vercel cron</em></div>
+        <div class="count"><b class="num">1</b><span>call completed</span></div>
+      </div>
+      <div class="node">
+        <span class="n">04</span>
+        <h3>Instrumentation</h3>
+        <p>Treatment against a real control arm. Checks the kill switch before the conversion metric, because a channel nobody accepts does not exist.</p>
+        <div class="svc"><em>Supabase</em></div>
+        <div class="count"><b class="num">21</b><span>day experiment</span></div>
+      </div>
+    </div>
+    <div class="flowrow">
+      <div class="flowlab"></div>
+      <div class="flowlab">advocate records</div>
+      <div class="flowlab">match + briefs</div>
+      <div class="flowlab">call outcome</div>
+    </div>
+  </section>
+
+  <section id="agent">
+    <div class="shead"><h2>The matcher agent</h2><span class="tag">Component 02</span></div>
+    <p class="sub">A real tool-calling loop, not a prompt. Four tools with strict schemas; the model decides which to call and when to stop. The run below is recorded from production — lead_105, 18.9 seconds, 6,659 tokens in.</p>
+
+    <div class="grid2">
+      <div>
+        <ul class="tools">
+          <li><code>get_university_facts</code><span>Looks up the host university in 33 records scraped from niatindia.com, and returns NIAT's own disclaimer with them.</span></li>
+          <li><code>search_advocate_corpus</code><span>Scores consented parents on objection, language, district, host university and cohort year.</span></li>
+          <li><code>create_match</code><span>Writes the match to Postgres with a rationale and a brief for each side.</span></li>
+          <li><code>flag_for_counsellor</code><span>Escalates instead of matching when no advocate is honest enough for the objection.</span></li>
+        </ul>
+        <div class="rat" style="margin-top:14px">
+          <b>A hard constraint in the system prompt:</b> no NIAT student has graduated, so the agent may not imply a placement outcome. When it drafted this brief it stayed on the decision and the doubt, and said nothing about jobs or salaries.
+        </div>
+      </div>
+      <div>
+        <div class="runbar">
+          <button class="runbtn" id="replay" type="button">Replay the run</button>
+          <span class="runmeta" id="runmeta">4 steps · 18.9s · 1,983 tokens out</span>
+        </div>
+        <div class="trace" id="trace"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="harvester">
+    <div class="shead"><h2>The harvester</h2><span class="tag">Component 01</span></div>
+    <p class="sub">A parent speaks in romanised Telugu on WhatsApp. The transcript goes to Claude with a strict output schema, and what comes back is a record the matcher can search.</p>
+
+    <div class="panel">
+      <div class="phead"><h3>adv_06 · Ramesh Kumar T.</h3><span class="mono">voice note → structured record</span></div>
+      <div class="pbody grid2">
+        <div>
+          <p class="eyebrow" style="margin-bottom:9px">What he said</p>
+          <div class="raw">Naa bandhuvulu anta annaru — JEE rank ledu ante normal college ye better ani. Naaku kooda doubt vachindi. Kaani naa kuthuru ki coding meeda interest undi, school lo ne. Memu oka deal pettukunnamu — first year lo chupinchu, ledante maarchukundam. Ippudu aame ni choosi relatives ye adugutunnaru.</div>
+        </div>
+        <div>
+          <p class="eyebrow" style="margin-bottom:9px">What the model extracted</p>
+          <div class="rec">
+            <div class="row"><span class="lab">District</span><span class="val">Kadapa, Andhra Pradesh</span></div>
+            <div class="row"><span class="lab">University</span><span class="val">Annamacharya University · 2024 cohort</span></div>
+            <div class="row"><span class="lab">Objections</span><span class="val"><span class="pillrow"><span class="pill">vs_traditional_college</span><span class="pill">child_capability</span></span></span></div>
+            <div class="row"><span class="lab">Summary</span><span class="val">Relatives insisted a normal college was better without a JEE rank, and he doubted it too. They agreed his daughter would prove it in year one or they would change course. Those same relatives now ask him about it.</span></div>
+            <div class="row"><span class="lab">Consent</span><span class="val">Given · 5 calls done · rated 4.3</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="broker">
+    <div class="shead"><h2>The broker</h2><span class="tag">Component 03</span></div>
+    <p class="sub">The match the agent wrote, with a brief for each side. The parent reads Telugu; the advocate gets English, plus the things they must not say.</p>
+
+    <div class="panel">
+      <div class="phead">
+        <h3>Narasimha Rao → Ramesh Kumar T.</h3>
+        <span class="chip" style="font-size:11px"><i class="dot warn"></i>proposed</span>
+        <span class="mono">match 0.95 · Kadapa · vs_traditional_college</span>
+      </div>
+      <div class="pbody">
+        <div class="brief">
+          <div class="btabs" role="tablist">
+            <button role="tab" aria-selected="true" data-t="te" type="button">Brief for the parent · తెలుగు</button>
+            <button role="tab" aria-selected="false" data-t="en" type="button">Brief for the advocate · English</button>
+          </div>
+          <div class="btext te" id="bte">నమస్కారం నరసింహ రావు గారు. కడపకే చెందిన రమేష్ కుమార్ గారి అమ్మాయి స్నేహ అన్నమాచార్య యూనివర్సిటీలో NIAT ప్రోగ్రామ్‌లో ఇప్పుడు మూడో సంవత్సరం చదువుతోంది. "JEE ర్యాంక్ లేకుండా మామూలు కాలేజీనే సురక్షితం" అని వాళ్ళ బంధువులు కూడా గట్టిగా చెప్పారు, ఆయనకీ అదే అనుమానం ఉండేది. ఆ నిర్ణయం ఎలా తీసుకున్నారో, ఏది కష్టంగా అనిపించిందో ఆయనే స్వయంగా చెప్తారు. వీలైతే 15 నిమిషాలు ఫోన్‌లో మాట్లాడతారా? ఇంట్లో పెద్దలు కూడా కాల్‌లో ఉండొచ్చు.</div>
+          <div class="btext" id="ben" hidden>Narasimha Rao from Kadapa has a son, Pavan, routed to Annamacharya. An uncle argued that a regular college is safer without a JEE rank, and the father went along with him. The uncle may join the call. Tell them how you handled the same pressure from relatives, including the year-one deal and what was hard. Don't sell, and don't mention salaries or job guarantees.</div>
+        </div>
+        <div class="rat">
+          <b>Why this pair.</b> The uncle's argument that a regular college is safer without a JEE rank is a comparison with traditional college, and the parent went along with him. Ramesh Kumar T. is a strong match: his relatives made the same argument, he is from Kadapa, his daughter is at Annamacharya University and his income band is similar. <b>Before sending, check that this is a real consented advocate, because the record is marked <span class="mono">is_synthetic: true</span>.</b>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="experiment">
+    <div class="shead"><h2>Experiment instrumentation</h2><span class="tag">Component 04</span></div>
+    <p class="sub">The Layer 2 experiment wired up: 21 days, Telugu only, treatment against a real control arm. The kill switch is checked before the conversion metric — if parents will not take the call, the channel does not exist and conversion is irrelevant.</p>
+
+    <div class="meter">
+      <div class="meterhead">
+        <h3>Kill switch · call acceptance</h3>
+        <span class="verdict">✓ above threshold</span>
+      </div>
+      <div class="track">
+        <i class="fill" style="width:100%"></i>
+        <i class="thr" style="left:35%"></i>
+      </div>
+      <div class="scale"><span>0%</span><span class="mid">threshold 35%</span><span>100% accepted</span></div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="lab"><i class="swatch" style="background:var(--s1)"></i>Seat confirmation · treatment</div>
+        <div class="big num">20%</div>
+        <div class="foot">n = 5 · brokered parent call</div>
+      </div>
+      <div class="tile">
+        <div class="lab"><i class="swatch" style="background:var(--s2)"></i>Seat confirmation · control</div>
+        <div class="big num">0%</div>
+        <div class="foot">n = 2 · counsellor follow-up only</div>
+      </div>
+      <div class="tile">
+        <div class="lab">Threshold to proceed</div>
+        <div class="big num">1.6×</div>
+        <div class="foot">and ≥ 4pp absolute over control</div>
+      </div>
+    </div>
+
+    <p class="eyebrow" style="margin-bottom:11px"><i class="swatch" style="background:var(--r3);margin-right:6px"></i>Treatment arm, stage by stage</p>
+    <div class="funnel">
+      <div class="frow"><span>Counselled, stalled</span><span class="fbar"><i style="width:100%;background:var(--r1)"></i></span><span class="v num">5</span></div>
+      <div class="frow"><span>Objection classified</span><span class="fbar"><i style="width:40%;background:var(--r2)"></i></span><span class="v num">2</span></div>
+      <div class="frow"><span>Matched to advocate</span><span class="fbar"><i style="width:40%;background:var(--r3)"></i></span><span class="v num">2</span></div>
+      <div class="frow"><span>Call completed</span><span class="fbar"><i style="width:20%;background:var(--r4)"></i></span><span class="v num">1</span></div>
+      <div class="frow"><span>Seat confirmed</span><span class="fbar"><i style="width:20%;background:var(--r5)"></i></span><span class="v num">1</span></div>
+    </div>
+  </section>
+
+  <section id="data">
+    <div class="shead"><h2>Real public data</h2><span class="tag">33 NIAT partner universities</span></div>
+    <p class="sub">Scraped from niatindia.com/collabs on 5 December 2026. The agent queries this, so the university it names in a brief is one NIAT actually routes students to — not something the model recalled.</p>
+    <div class="unis" id="unis"></div>
+  </section>
+
+  <footer>
+    <div class="links">
+      <a href="https://nammakam.vercel.app/">Open the live system →</a>
+      <a href="https://github.com/sravanth25/nammakam">Source on GitHub →</a>
+    </div>
+    <p class="note">Built for the NxtWave Jr. Growth Manager challenge, Layer 3. Advocate and lead records are synthetic and labelled <span class="mono">is_synthetic: true</span> — no real NIAT parent, student or lead appears anywhere. WhatsApp messages are composed and logged but returned as <span class="mono">simulated: true</span>; none is sent, and none is ever shown as delivered.</p>
+  </footer>
+</div>
+
+<script>
+/* ---- theme ---- */
+var root=document.documentElement, tb=document.getElementById('themebtn');
+function sysDark(){return window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches}
+function cur(){return root.getAttribute('data-theme')||(sysDark()?'dark':'light')}
+function paint(){tb.textContent=cur()==='dark'?'Light mode':'Dark mode'}
+tb.addEventListener('click',function(){root.setAttribute('data-theme',cur()==='dark'?'light':'dark');paint()});
+paint();
+
+/* ---- agent trace, recorded from production ---- */
+var STEPS=[
+ {k:'1',t:'get_university_facts',d:'{ university_name: "Annamacharya University" }',
+  r:'Kadapa, Andhra Pradesh · regional language te · degree awarded by Annamacharya University · source: scraped from niatindia.com/collabs'},
+ {k:'2',t:'search_advocate_corpus',d:'{ objection: "vs_traditional_college", language: "te", district: "Kadapa", university: "Annamacharya University" }',
+  r:'4 consented advocates. Top score 0.957 — adv_06, same district, same university, same objection. Next best 0.644.'},
+ {k:'3',t:'create_match',d:'{ lead_id: "lead_105", advocate_id: "adv_06", score: 0.95, confidence: 0.85 }',
+  r:'Wrote match 2 to Postgres with a rationale and a brief for each side. Status: proposed.'},
+ {k:'4',t:'done',d:'reason: resolved',
+  r:'6,659 tokens in · 1,983 out · 18,891 ms'}
+];
+var trace=document.getElementById('trace');
+function render(upto){
+  trace.innerHTML=STEPS.map(function(s,i){
+    var cls = upto===null ? '' : (i<upto?'':(i===upto?'active':'pending'));
+    return '<div class="step '+cls+'"><span class="k">'+s.k+'</span><div>'+
+      '<div class="ttl"><em>'+s.t+'</em></div>'+
+      '<div class="det mono" style="font-size:11px">'+s.d.replace(/</g,'&lt;')+'</div>'+
+      '<div class="det">'+s.r+'</div></div></div>';
+  }).join('');
+}
+render(null);
+var btn=document.getElementById('replay'), meta=document.getElementById('runmeta'), timer=null;
+btn.addEventListener('click',function(){
+  if(timer)return;
+  btn.disabled=true; var i=0;
+  meta.textContent='running…';
+  render(0);
+  timer=setInterval(function(){
+    i++;
+    if(i>=STEPS.length){clearInterval(timer);timer=null;btn.disabled=false;render(null);
+      meta.textContent='4 steps · 18.9s · 1,983 tokens out';return}
+    render(i);
+  },900);
+});
+
+/* ---- universities ---- */
+var UNIS=[["AMET University","Chennai"],["Annamacharya University","Kadapa"],["Aurora Deemed University","Hyderabad"],["Avinash College of Commerce","Hyderabad"],["Bharath University","Chennai"],["Chalapathi University","Guntur"],["Dr. M.G.R. University","Chennai"],["Gandhi Institute of Technology","Bhubaneswar"],["Geethanjali College","Hyderabad"],["GIET University","Gunupur"],["Hindustan University","Chennai"],["Jain University","Bengaluru"],["Kalinga University","Raipur"],["KL University","Vijayawada"],["Malla Reddy University","Hyderabad"],["Mohan Babu University","Tirupati"],["Nalla Narasimha Reddy","Hyderabad"],["Nexus Institute","Visakhapatnam"],["Parul University","Vadodara"],["Pragati Engineering College","Kakinada"],["Presidency University","Bengaluru"],["Quantum University","Roorkee"],["Rajalakshmi Engineering","Chennai"],["Sandip University","Nashik"],["Saveetha University","Chennai"],["SMR University","Hyderabad"],["Sri Balaji University","Pune"],["SRM University","Chennai"],["St. Peter's University","Chennai"],["Vel Tech University","Chennai"],["Vignan University","Guntur"],["Visakha Institute","Visakhapatnam"],["Yenepoya University","Mangaluru"]];
+document.getElementById('unis').innerHTML=UNIS.map(function(u){
+  return '<div class="uni"><b>'+u[0]+'</b><span>'+u[1]+'</span></div>';
+}).join('');
+</script>
+</body>
+</html>
