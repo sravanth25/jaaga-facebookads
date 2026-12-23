@@ -5,6 +5,7 @@ import { OverviewSection } from './components/Overview/OverviewSection';
 import { CampaignsSection } from './components/Campaigns/CampaignsSection';
 import { LeadsSection } from './components/Leads/LeadsSection';
 import { AnalyticsSection } from './components/Analytics/AnalyticsSection';
+import { ResearchSection } from './components/Research/ResearchSection';
 import { SettingsSection } from './components/Settings/SettingsSection';
 import { MetricPickerModal } from './components/MetricPicker/MetricPickerModal';
 import { DateRange, OverviewKPI, TimeSeriesPoint, MetaCampaign, MetaLead, MetaForm, ConnectionSettings } from './types';
@@ -346,6 +347,8 @@ export default function App() {
               ? 'Captured Lead Ads'
               : activeTab === 'analytics'
               ? 'Breakdowns & Analytics'
+              : activeTab === 'research'
+              ? 'Competitor Research'
               : 'Dashboard Settings'
           }
           dateRange={dateRange}
@@ -408,6 +411,8 @@ export default function App() {
               onFetchBreakdown={fetchBreakdown}
             />
           )}
+
+          {activeTab === 'research' && <ResearchSection />}
 
           {activeTab === 'settings' && (
             <SettingsSection

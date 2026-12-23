@@ -4,6 +4,7 @@ import {
   Megaphone,
   Users,
   BarChart3,
+  Telescope,
   Settings,
   Sun,
   Moon,
@@ -11,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type NavTab = 'overview' | 'campaigns' | 'leads' | 'analytics' | 'settings';
+export type NavTab = 'overview' | 'campaigns' | 'leads' | 'analytics' | 'research' | 'settings';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -35,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'campaigns', label: 'Campaigns', icon: <Megaphone className="h-4 w-4" /> },
     { id: 'leads', label: 'Leads', icon: <Users className="h-4 w-4" /> },
     { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" /> },
+    { id: 'research', label: 'Competitor Research', icon: <Telescope className="h-4 w-4" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
   ];
 

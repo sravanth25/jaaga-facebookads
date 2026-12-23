@@ -23,10 +23,13 @@ import {
   hasSupabaseConfig,
 } from './supabaseService';
 import { syncSheetLeads } from './sheetService';
+import { researchRouter } from './competitorResearch.js';
 import { getDatePresetBounds } from '../src/lib/formatters';
 import { METRIC_CATALOG, DEFAULT_OVERVIEW_METRICS } from '../src/lib/metrics';
 
 export const apiRouter = Router();
+
+apiRouter.use('/research', researchRouter);
 
 // Helper to handle date range query params
 function extractDateParams(req: Request) {

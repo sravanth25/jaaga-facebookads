@@ -1,5 +1,6 @@
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
+import { researchRouter } from '../server/competitorResearch.js';
 
 // ============================================================================
 // CONSTANTS & METRIC DEFINITIONS
@@ -582,6 +583,9 @@ router.use((req, res, next) => {
   }
   next();
 });
+
+// Competitor research (shared with the Express server)
+router.use(['/research', '/api/research'], researchRouter);
 
 // GET /overview
 router.get(['/overview', '/api/overview'], async (req, res) => {
