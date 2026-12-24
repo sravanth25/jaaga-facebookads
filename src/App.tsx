@@ -362,7 +362,6 @@ export default function App({ onLogout }: { onLogout: () => void }) {
           onRefresh={handleRefreshAll}
           isRefreshing={isRefreshing}
           hasToken={settings?.hasToken}
-          hasSupabase={settings?.hasSupabase}
           onToggleMobileMenu={() => setIsMobileMenuOpen((prev) => !prev)}
         />
 

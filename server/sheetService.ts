@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { batchUpsertLeads } from './supabaseService';
+import { saveLeads } from './leadStore';
 import { MetaLead } from '../src/types';
 
 export function parseCsvText(csvText: string): { headers: string[]; rows: string[][] } {
@@ -194,6 +194,9 @@ export async function getCsvEntries(): Promise<CsvSheetEntry[]> {
   return entries;
 }
 
+export const hasSheetConfig = () =>
+  Boolean(process.env.LEADS_SHEET_PUBHTML_URL || process.env.LEADS_SHEET_CSV_URLS || process.env.LEADS_SHEET_CSV_URL);
+
 const FIELD_ALIASES = {
   id: ['id', 'lead_id', 'leadid'],
   full_name: ['full_name', 'full name', 'fullname', 'name'],
@@ -306,6 +309,10 @@ export async function syncSheetLeads(): Promise<{
         is_organic: findColIndices(headers, FIELD_ALIASES.is_organic),
       };
 
+      // Other columns are the person's own answers (budget, plans, ...), which lead checking needs
+      const known = new Set(Object.values(colIndices).flat());
+      const extra = headers.map((name, i) => ({ name, i })).filter((h) => h.name && !known.has(h.i)).slice(0, 30);
+
       for (const row of rows) {
         if (!row || row.length === 0 || row.every((c) => !c || c.trim() === '')) {
           skipped++;
@@ -357,7 +364,7 @@ export async function syncSheetLeads(): Promise<{
         }
 
         // id: use the id column if present; ELSE generate stable hash of sheet_name+phone+full_name+created_time
-        const finalLeadId = cleanLeadId || generateStableLeadId(sheetLabel, phone, fullName, rawCreatedTime || createdTime);
+        const finalLeadId = cleanLeadId || generateStableLeadId(sheetLabel, phone, fullName, rawCreatedTime);
 
         const fieldData: Array<{ name: string; values: string[] }> = [];
         if (fullName) fieldData.push({ name: 'full_name', values: [fullName] });
@@ -373,8 +380,10 @@ export async function syncSheetLeads(): Promise<{
         if (remarks) fieldData.push({ name: 'Remarks', values: [remarks] });
         if (platform) fieldData.push({ name: 'platform', values: [platform] });
         if (isOrganic) fieldData.push({ name: 'is_organic', values: [isOrganic] });
-        if (sheetLabel) fieldData.push({ name: 'sheet_name', values: [sheetLabel] });
-        fieldData.push({ name: 'source', values: ['sheet'] });
+        for (const { name, i } of extra) {
+          const value = (row[i] || '').trim();
+          if (value) fieldData.push({ name, values: [value.slice(0, 1000)] });
+        }
 
         const leadObj: MetaLead = {
           id: finalLeadId,
@@ -410,7 +419,7 @@ export async function syncSheetLeads(): Promise<{
   const allLeads = Array.from(leadsMap.values());
   const total = allLeads.length;
 
-  const { imported } = await batchUpsertLeads(allLeads);
+  const { changed: imported } = await saveLeads(allLeads);
 
   return {
     total,

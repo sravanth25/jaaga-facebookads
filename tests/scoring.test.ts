@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPhone, cleanRules, parseMaxBudget, scoreLead } from '../src/lib/leadScoring';
-import { buildLeadEvent, eventsToJson } from '../server/leadReviewService';
+import { buildLeadEvent, eventsToJson } from '../server/leadEvent';
 
 const lead = (answers: Record<string, string>, extra = {}) => ({
   id: '1', full_name: 'Asha', phone: '919812345670', created_time: '2026-01-01',

@@ -4,7 +4,7 @@ import { getRules, saveRules, sendBestLeads, setOverride } from './leadReviewSer
 import { aiLeadOpinion, cleanDraft, createDraft, getDraft, listDrafts, saveDraft } from './adDraftService';
 import { draftProblems, previewPublish, publishDraft, uploadImage } from './metaPublishService';
 import { deleteRecord } from './recordStore';
-import { findLead } from './supabaseService';
+import { findLead } from './leadStore';
 
 export const growthRouter = Router();
 

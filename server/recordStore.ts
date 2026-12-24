@@ -1,69 +1,43 @@
-/**
- * Small document store for rules, lead reviews and ad drafts.
- * Every row carries a workspace_id so each business's data stays separate.
- */
-import { getSupabase } from './supabaseService';
+/** Small document store for rules, lead reviews, ad drafts and saved views. */
+import { query, WORKSPACE_ID } from './db';
 
-export type Kind = 'rules' | 'review' | 'draft';
-export const WORKSPACE_ID = 'default';
-
-const memory = new Map<string, any>();
-const memKey = (kind: Kind, id: string) => `${WORKSPACE_ID}|${kind}|${id}`;
-
-function fail(error: { message: string }): never {
-  throw new Error(`Database error: ${error.message}. If you have not done so yet, run schema-meta-ads.sql in the Supabase SQL Editor.`);
-}
+export type Kind = 'rules' | 'review' | 'draft' | 'view';
 
 export async function getRecord<T>(kind: Kind, id: string): Promise<T | null> {
-  const db = getSupabase();
-  if (!db) return structuredClone(memory.get(memKey(kind, id)) ?? null);
-  const { data, error } = await db
-    .from('app_records').select('data')
-    .eq('workspace_id', WORKSPACE_ID).eq('kind', kind).eq('id', id).maybeSingle();
-  if (error) fail(error);
-  return (data?.data as T) ?? null;
+  const { results } = await query('SELECT data FROM records WHERE workspace_id = ? AND kind = ? AND id = ?', WORKSPACE_ID, kind, id);
+  return results[0] ? JSON.parse(results[0].data) : null;
 }
 
 export async function listRecords<T>(kind: Kind): Promise<Array<{ id: string; data: T }>> {
-  const db = getSupabase();
-  if (!db) {
-    const prefix = memKey(kind, '');
-    return Array.from(memory.entries())
-      .filter(([k]) => k.startsWith(prefix))
-      .map(([k, data]) => ({ id: k.slice(prefix.length), data: structuredClone(data) }));
-  }
-  const out: Array<{ id: string; data: T }> = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await db
-      .from('app_records').select('id,data')
-      .eq('workspace_id', WORKSPACE_ID).eq('kind', kind).order('id').range(from, from + 999);
-    if (error) fail(error);
-    out.push(...((data as any[]) || []));
-    if (!data || data.length < 1000) return out;
-  }
+  const { results } = await query('SELECT id, data FROM records WHERE workspace_id = ? AND kind = ?', WORKSPACE_ID, kind);
+  return results.map((r) => ({ id: r.id, data: JSON.parse(r.data) }));
 }
 
+/** Saves any number of records with one query. */
 export async function putRecords(kind: Kind, rows: Array<{ id: string; data: any }>): Promise<void> {
   if (!rows.length) return;
-  const db = getSupabase();
-  if (!db) {
-    rows.forEach((r) => memory.set(memKey(kind, r.id), structuredClone(r.data)));
-    return;
-  }
-  const { error } = await db.from('app_records').upsert(
-    rows.map((r) => ({ workspace_id: WORKSPACE_ID, kind, id: r.id, data: r.data, updated_at: new Date().toISOString() })),
-    { onConflict: 'workspace_id,kind,id' }
+  await query(
+    `INSERT INTO records (workspace_id, kind, id, data, updated_at)
+     SELECT ?1, ?2, value ->> '$.id', value -> '$.data', ?3 FROM json_each(?4) WHERE true
+     ON CONFLICT (workspace_id, kind, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+    WORKSPACE_ID, kind, new Date().toISOString(), JSON.stringify(rows)
   );
-  if (error) fail(error);
 }
 
 export async function deleteRecord(kind: Kind, id: string): Promise<void> {
-  const db = getSupabase();
-  if (!db) {
-    memory.delete(memKey(kind, id));
-    return;
-  }
-  const { error } = await db.from('app_records').delete()
-    .eq('workspace_id', WORKSPACE_ID).eq('kind', kind).eq('id', id);
-  if (error) fail(error);
+  await query('DELETE FROM records WHERE workspace_id = ? AND kind = ? AND id = ?', WORKSPACE_ID, kind, id);
 }
+
+/** Lets only one request at a time do something, even across servers. A forgotten lock expires after 3 minutes. */
+export async function takeLock(id: string): Promise<boolean> {
+  const { results } = await query(
+    `INSERT INTO records (workspace_id, kind, id, data, updated_at) VALUES (?1, 'lock', ?2, '{}', ?3)
+     ON CONFLICT (workspace_id, kind, id) DO UPDATE SET updated_at = excluded.updated_at WHERE records.updated_at < ?4
+     RETURNING id`,
+    WORKSPACE_ID, id, new Date().toISOString(), new Date(Date.now() - 180_000).toISOString()
+  );
+  return results.length > 0;
+}
+
+export const releaseLock = (id: string) =>
+  query(`DELETE FROM records WHERE workspace_id = ? AND kind = 'lock' AND id = ?`, WORKSPACE_ID, id);

@@ -1,9 +1,6 @@
-import http from 'http';
-import https from 'https';
-import dns from 'dns';
 import net from 'net';
 
-const MAX_BYTES = 2 * 1024 * 1024;
+const MAX_BYTES = 1024 * 1024;
 
 const blocked = new net.BlockList();
 [
@@ -18,16 +15,6 @@ export function isPrivateIp(ip: string): boolean {
   // Only normal public IPv6 (2000::/3) is allowed
   return !/^[23][0-9a-f]{3}:/i.test(ip);
 }
-
-/** The address is checked while connecting, so a site cannot switch to an internal address afterwards. */
-const safeLookup: any = (host: string, options: any, cb: any) => {
-  dns.lookup(host, { ...options, all: true }, (err, addresses: any) => {
-    if (err) return cb(err);
-    const ok = (addresses as dns.LookupAddress[]).filter((a) => !isPrivateIp(a.address));
-    if (!ok.length) return cb(new Error('This address is not a public website.'));
-    return options?.all ? cb(null, ok) : cb(null, ok[0].address, ok[0].family);
-  });
-};
 
 export function normaliseUrl(input: string): URL {
   let text = String(input || '').trim();
@@ -62,46 +49,32 @@ export async function fetchPage(input: string, redirects = 5): Promise<FetchedPa
   throw new Error('The website redirects too many times.');
 }
 
-function request(url: URL): Promise<{ status: number; location?: string; body: string }> {
-  return new Promise((resolve, reject) => {
-    const lib = url.protocol === 'https:' ? https : http;
-    const req = lib.get(
-      url,
-      {
-        lookup: safeLookup,
-        agent: false,
-        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SiteChecker/1.0)', Accept: 'text/html,*/*;q=0.5', 'Accept-Encoding': 'identity' },
-      } as any,
-      (res) => {
-        const chunks: Buffer[] = [];
-        let size = 0;
-        const done = () => {
-          clearTimeout(timer);
-          resolve({ status: res.statusCode || 0, location: res.headers.location, body: Buffer.concat(chunks).toString('utf8') });
-        };
-        res.on('data', (c: Buffer) => {
-          chunks.push(c);
-          size += c.length;
-          if (size > MAX_BYTES) {
-            done();
-            req.destroy();
-          }
-        });
-        res.on('end', done);
-        res.on('error', reject);
-      }
-    );
-    const timer = setTimeout(() => req.destroy(new Error('The website took too long to answer.')), 12_000);
-    req.on('error', (e: any) => {
-      clearTimeout(timer);
-      const plain: Record<string, string> = {
-        ENOTFOUND: 'This website address does not exist.',
-        ECONNREFUSED: 'The website refused the connection.',
-        CERT_HAS_EXPIRED: "The website's security certificate has expired.",
-      };
-      reject(new Error(plain[e.code] || e.message || 'The website could not be opened.'));
+/** Cloudflare sends this over the public internet, so it cannot reach private networks even if a name points at one. */
+async function request(url: URL): Promise<{ status: number; location?: string; body: string }> {
+  try {
+    const res = await fetch(url, {
+      redirect: 'manual',
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SiteChecker/1.0)', Accept: 'text/html,*/*;q=0.5' },
+      signal: AbortSignal.timeout(12_000),
     });
-  });
+    const decoder = new TextDecoder();
+    let body = '';
+    let size = 0;
+    const reader = res.body?.getReader();
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      body += decoder.decode(value, { stream: true });
+      if (size > MAX_BYTES) {
+        await reader.cancel();
+        break;
+      }
+    }
+    return { status: res.status, location: res.headers.get('location') || undefined, body };
+  } catch (err: any) {
+    throw new Error(err.name === 'TimeoutError' ? 'The website took too long to answer.' : 'The website could not be opened. Check the address.');
+  }
 }
 
 const decode = (s: string) =>

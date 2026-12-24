@@ -1,33 +1,37 @@
 import test, { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import http from 'node:http';
-import fs from 'node:fs';
-import { buildSync } from 'esbuild';
+import { convertV4MiniflareOptions, Miniflare, Response as MfResponse } from 'miniflare';
 
+// Runs the real Cloudflare build with a real D1 database. Only the outside world (Meta, Gemini, websites) is faked.
 const SECRET = 'app-secret';
-Object.assign(process.env, {
-  APP_PASSWORD: 'correct horse battery', META_APP_SECRET: SECRET, CRON_SECRET: 'cron-secret', META_LEADGEN_VERIFY_TOKEN: 'verify-me',
-  META_ACCESS_TOKEN: 'tok', META_AD_ACCOUNT_ID: 'act_1', META_PAGE_ID: '99', META_DATASET_ID: '1234567890123', WEBSITE_ORIGINS: 'shop.example',
-});
-for (const k of ['SUPABASE_URL', 'SUPABASE_SERVICE_KEY', 'GEMINI_API_KEY', 'LEADS_SHEET_CSV_URL', 'LEADS_SHEET_CSV_URLS', 'LEADS_SHEET_PUBHTML_URL']) delete process.env[k];
-
-let base = '';
-let server: http.Server;
+let mf: Miniflare;
 let cookie = '';
 let metaCalls: Array<{ path: string; body: Record<string, string> }> = [];
 let metaFail: (path: string, body: Record<string, string>) => string | undefined = () => undefined;
 const formLeads: Record<string, any> = {};
+let sheetCsv = '';
+let geminiRequest: any;
 
-// A stand-in for Meta. Requests to our own server pass through.
-const realFetch = globalThis.fetch;
-globalThis.fetch = (async (input: any, init: any) => {
-  const url = new URL(String(input));
-  if (url.hostname !== 'graph.facebook.com') return realFetch(input, init);
+const reply = (data: any, status = 200) => new MfResponse(typeof data === 'string' ? data : JSON.stringify(data), { status });
+
+async function outside(request: any): Promise<any> {
+  const url = new URL(request.url);
+  if (url.hostname === 'sheet.example') return reply(sheetCsv);
+  if (url.hostname === 'site.example') {
+    if (url.pathname === '/internal') return new MfResponse('', { status: 302, headers: { location: 'http://127.0.0.1/' } });
+    return reply(`<title>Green Homes</title><meta name="viewport" content="x"><p>${'Two bedroom flats in Hyderabad. '.repeat(8)}</p>`);
+  }
+  if (url.hostname === 'generativelanguage.googleapis.com') {
+    geminiRequest = await request.json();
+    const draft = { businessName: 'Green Homes', summary: 's', offer: 'o', imageIdea: 'i', specialCategory: 'HOUSING', dailyBudget: 700, days: 5, cta: 'BUY_NOW',
+      audience: { ageMin: 5, ageMax: 99, gender: 'all', locations: ['Hyderabad'], interests: ['Flats'] }, ads: [{ headline: 'H', primaryText: 'P', description: 'D' }], formQuestions: ['Budget?'] };
+    return reply({ candidates: [{ content: { parts: [{ thought: true, text: 'thinking' }, { text: JSON.stringify(draft) }] } }] });
+  }
+  assert.equal(url.hostname, 'graph.facebook.com', `unexpected request to ${url.hostname}`);
   const path = url.pathname.replace('/v25.0/', '');
-  const reply = (data: any, status = 200) => new Response(JSON.stringify(data), { status });
-  if (init?.method === 'POST') {
-    const body = Object.fromEntries(new URLSearchParams(String(init.body)));
+  if (request.method === 'POST') {
+    const body = Object.fromEntries(new URLSearchParams(await request.text()));
     metaCalls.push({ path, body });
     const problem = metaFail(path, body);
     if (problem) return reply({ error: { message: problem } }, 400);
@@ -36,18 +40,23 @@ globalThis.fetch = (async (input: any, init: any) => {
   }
   if (path === 'search') {
     const q = url.searchParams.get('q');
-    if (q === 'Nowhere') return reply({ data: [] });
-    return reply({ data: [{ key: '1', id: '7', name: q, type: 'city', region: 'Telangana', country_code: 'IN' }] });
+    return reply({ data: q === 'Nowhere' ? [] : [{ key: '1', id: '7', name: q, type: 'city', region: 'Telangana', country_code: 'IN' }] });
   }
   if (path === 'act_1') return reply({ currency: 'INR' });
   if (formLeads[path]) return reply(formLeads[path]);
   return reply({ error: { message: 'unknown' } }, 400);
-}) as any;
+}
 
+let ip = 0;
 const call = async (path: string, { method, body, headers = {}, auth = true }: any = {}) => {
-  const res = await realFetch(base + path, {
+  const res = await mf.dispatchFetch('https://ads.example' + path, {
     method: method || (body !== undefined ? 'POST' : 'GET'),
-    headers: { ...(auth && cookie ? { cookie } : {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers },
+    headers: {
+      'cf-connecting-ip': `10.1.1.${ip++ % 250}`,
+      ...(auth && cookie ? { cookie } : {}),
+      ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      ...headers,
+    },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const text = await res.text();
@@ -61,28 +70,30 @@ const signed = (path: string, payload: any) => {
 };
 
 before(async () => {
-  // Test the file Vercel really runs
-  const { default: app } = await import('../api/[...path].js' as any);
-  server = http.createServer(app).listen(0);
-  await new Promise((r) => server.once('listening', r));
-  base = `http://127.0.0.1:${(server.address() as any).port}`;
+  mf = new Miniflare(convertV4MiniflareOptions({
+    modules: [{ type: 'ESModule', path: '.test-build/worker.js' }],
+    modulesRoot: '.test-build',
+    compatibilityDate: '2026-12-01',
+    compatibilityFlags: ['nodejs_compat'],
+    d1Databases: { DB: 'test' },
+    ratelimits: { LOGIN_LIMIT: { namespace_id: '1', simple: { limit: 6, period: 60 } }, FORM_LIMIT: { namespace_id: '2', simple: { limit: 5, period: 60 } } },
+    bindings: {
+      APP_PASSWORD: 'correct horse battery', META_APP_SECRET: SECRET, META_LEADGEN_VERIFY_TOKEN: 'verify-me',
+      META_ACCESS_TOKEN: 'tok', META_AD_ACCOUNT_ID: 'act_1', META_PAGE_ID: '99', META_DATASET_ID: '1234567890123',
+      WEBSITE_ORIGINS: 'shop.example', GEMINI_API_KEY: 'g', LEADS_SHEET_CSV_URL: 'Main|https://sheet.example/csv',
+    },
+    outboundService: outside,
+  } as any));
   const res = await call('/api/auth/login', { body: { password: 'correct horse battery' } });
-  assert.equal(res.status, 200);
+  assert.equal(res.status, 200, res.text);
+  assert.match(res.headers.get('set-cookie')!, /HttpOnly; SameSite=Lax; .*Secure/);
   cookie = res.headers.get('set-cookie')!.split(';')[0];
 });
-after(() => server.close());
+after(() => mf.dispose());
 beforeEach(() => { metaCalls = []; metaFail = () => undefined; });
 
-test('the Vercel file is up to date', () => {
-  const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-  assert.match(pkg.scripts['build:api'], /vercelEntry/);
-  const out = buildSync({ entryPoints: ['server/vercelEntry.ts'], bundle: true, platform: 'node', format: 'esm', packages: 'external', write: false });
-  const current = fs.readFileSync('api/[...path].js', 'utf8');
-  assert.equal(current.slice(current.indexOf('\n') + 1).trim(), out.outputFiles[0].text.trim(), 'run: npm run build:api');
-});
-
 test('private routes need a login', async () => {
-  for (const p of ['/api/leads', '/api/leads/export', '/api/settings', '/api/overview', '/api/drafts', '/api/lead-rules', '/api/forms', '/api/leads/sync-cron', '/leads', '/API/LEADS', '/api//leads', '/api/leads/']) {
+  for (const p of ['/api/leads', '/api/leads/export', '/api/settings', '/api/overview', '/api/drafts', '/api/lead-rules', '/api/forms', '/api/leads/sync', '/API/LEADS', '/api//leads', '/api/leads/']) {
     const r = await call(p, { auth: false });
     assert.ok([401, 404].includes(r.status), `${p} gave ${r.status}`);
     assert.ok(!r.json.items && !r.json.adAccountId, p);
@@ -92,8 +103,8 @@ test('private routes need a login', async () => {
 });
 
 test('login rejects wrong passwords and fake cookies', async () => {
-  const h = { 'x-forwarded-for': '1.1.1.1' };
-  for (let i = 0; i < 8; i++) assert.equal((await call('/api/auth/login', { body: { password: 'x' }, auth: false, headers: h })).status, 401);
+  const h = { 'cf-connecting-ip': '1.1.1.1' };
+  for (let i = 0; i < 6; i++) assert.equal((await call('/api/auth/login', { body: { password: 'x' }, auth: false, headers: h })).status, 401);
   assert.equal((await call('/api/auth/login', { body: { password: 'correct horse battery' }, auth: false, headers: h })).status, 429);
   const [exp, sig] = cookie.split('=')[1].split('.');
   for (const c of [`${Number(exp) + 1}.${sig}`, `${exp}.x`, exp, '']) {
@@ -101,12 +112,34 @@ test('login rejects wrong passwords and fake cookies', async () => {
   }
 });
 
-test('cron secret opens only the sync jobs, and settings do not reveal it', async () => {
-  const h = { authorization: 'Bearer cron-secret' };
-  assert.notEqual((await call('/api/leads/sync-sheet', { auth: false, headers: h })).status, 401);
-  assert.equal((await call('/api/leads', { auth: false, headers: h })).status, 401);
-  assert.equal((await call('/api/leads/sync-sheet?secret=wrong', { auth: false })).status, 401);
-  assert.ok(!(await call('/api/settings')).text.includes('cron-secret'));
+test('Sheet sync keeps answers, adds no copies, and skips unchanged rows', async () => {
+  sheetCsv = 'full_name,phone,city,What is your budget?\nLata,9812345680,Hyderabad,60 lakh\nRavi,9812345681,Pune,"10 lakh"\n';
+  const run = async () => (await call('/api/leads/sync-sheet', { method: 'POST' })).json;
+  assert.equal((await run()).imported, 2);
+  assert.equal((await run()).imported, 0, 'nothing changed');
+  sheetCsv = sheetCsv.replace('Pune', 'Warangal');
+  const worker: any = await mf.getWorker();
+  await worker.scheduled({ cron: '*/15 * * * *' });
+  const sheet = (await call('/api/leads?sheet=Main')).json.items;
+  assert.equal(sheet.length, 2);
+  assert.match(JSON.stringify(sheet), /Warangal/);
+  assert.match(JSON.stringify(sheet), /What is your budget\?.*60 lakh/);
+});
+
+test('search treats special characters as plain text', async () => {
+  assert.equal((await call('/api/leads?search=lat')).json.items.length, 1);
+  for (const q of ['%', '_', "' OR 1=1 --"]) assert.equal((await call(`/api/leads?search=${encodeURIComponent(q)}`)).json.items.length, 0, q);
+});
+
+test('thousands of leads save and load', async () => {
+  formLeads['99/leadgen_forms'] = { data: [{ id: '500', name: 'Big form' }] };
+  formLeads['500/leads'] = { data: Array.from({ length: 2500 }, (_, i) => ({ id: String(200000000000000 + i), created_time: '2026-01-05T10:00:00+0000',
+    field_data: [{ name: 'full_name', values: [`Person ${i}`] }, { name: 'city', values: ['హైదరాబాద్'.repeat(5)] }] })) };
+  assert.equal((await call('/api/leads/sync', { method: 'POST' })).json.leadsSynced, 2500);
+  const { items } = (await call('/api/leads?range=custom&since=2026-01-05&until=2026-01-05')).json;
+  assert.equal(items.length, 2500);
+  assert.equal(items[0].form_name, 'Big form');
+  assert.equal(items[0].created_time, '2026-01-05T10:00:00.000Z');
 });
 
 test('Meta lead goes from webhook to best list to Meta, once', async () => {
@@ -178,7 +211,7 @@ test('CSV export cannot run formulas', async () => {
 });
 
 test('website checker refuses internal addresses', async () => {
-  for (const url of ['http://127.0.0.1', 'localhost', 'http://169.254.169.254/latest', 'http://[::1]/', 'http://10.0.0.1', 'file:///etc/passwd', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'localtest.me']) {
+  for (const url of ['http://127.0.0.1', 'localhost', 'http://169.254.169.254/latest', 'http://[::1]/', 'http://10.0.0.1', 'file:///etc/passwd', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'site.example/internal']) {
     assert.equal((await call('/api/site-check', { body: { url } })).status, 400, url);
   }
 });
@@ -222,7 +255,18 @@ test('ad draft: approve, send paused, continue after a failure without copies', 
   assert.equal((await call(`/api/drafts/${d.id}`, { method: 'PUT', body: edit })).status, 400);
 });
 
-test('AI drafts explain a missing key', async () => {
-  const r = await call('/api/drafts', { body: { url: 'shop.example' } });
-  assert.match(r.json.error, /GEMINI_API_KEY/);
+test('AI draft is cleaned before saving', async () => {
+  const r = (await call('/api/drafts', { body: { url: 'site.example' } })).json;
+  assert.equal(r.businessName, 'Green Homes');
+  assert.deepEqual([r.audience.ageMin, r.audience.ageMax, r.cta, r.status], [18, 65, 'LEARN_MORE', 'draft']);
+  assert.match(geminiRequest.contents[0].parts[0].text, /Two bedroom flats/);
+});
+
+test('two people sending the same draft at once create one campaign', async () => {
+  let d = (await call('/api/drafts', { body: { useAi: false } })).json;
+  await call(`/api/drafts/${d.id}`, { method: 'PUT', body: { ...d, businessName: 'X', formId: '7', ads: [{ headline: 'a', primaryText: 'b' }] } });
+  await call(`/api/drafts/${d.id}/image`, { body: { image: 'data:image/png;base64,AAAA' } });
+  await call(`/api/drafts/${d.id}/approve`, { method: 'POST' });
+  await Promise.all([1, 2, 3].map(() => call(`/api/drafts/${d.id}/publish`, { method: 'POST' })));
+  assert.equal(metaCalls.filter((c) => c.path === 'act_1/campaigns').length, 1);
 });

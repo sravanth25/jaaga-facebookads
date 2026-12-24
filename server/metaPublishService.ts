@@ -2,6 +2,7 @@
 import type { AdDraft } from '../src/types';
 import { getMetaConfig, metaFetch, GRAPH_URL } from './metaService';
 import { getDraft, saveDraft } from './adDraftService';
+import { releaseLock, takeLock } from './recordStore';
 
 async function metaPost(path: string, params: Record<string, any>): Promise<any> {
   const body = new URLSearchParams({ access_token: getMetaConfig().token });
@@ -19,8 +20,8 @@ async function metaPost(path: string, params: Record<string, any>): Promise<any>
 
 function requireMeta() {
   const { hasToken, pageId, adAccountId } = getMetaConfig();
-  if (!hasToken) throw new Error('Add META_ACCESS_TOKEN and META_AD_ACCOUNT_ID in your hosting settings first.');
-  if (!pageId) throw new Error('Add META_PAGE_ID in your hosting settings first.');
+  if (!hasToken) throw new Error('Add META_ACCESS_TOKEN and META_AD_ACCOUNT_ID in Cloudflare first.');
+  if (!pageId) throw new Error('Add META_PAGE_ID in Cloudflare first.');
   return { pageId, adAccountId };
 }
 
@@ -88,34 +89,32 @@ export function draftProblems(draft: AdDraft): string[] {
   return p;
 }
 
+function unknownPlaces(matches: { locations: Match[] }): string[] {
+  const missing = matches.locations.filter((m) => !m.found).map((m) => m.asked);
+  return missing.length ? [`Meta does not know these places: ${missing.join(', ')}. Change or remove them.`] : [];
+}
+
 /** Shows what Meta will use, without creating anything. */
 export async function previewPublish(id: string) {
   const draft = await getDraft(id);
   requireMeta();
   const { matches } = await resolveTargeting(draft);
-  const problems = draftProblems(draft);
-  if (draft.audience.locations.length) {
-    const missing = matches.locations.filter((m) => !m.found).map((m) => m.asked);
-    if (missing.length) problems.push(`Meta does not know these places: ${missing.join(', ')}. Change or remove them.`);
-  }
-  return { problems, matches, total: draft.dailyBudget * draft.days };
+  return { problems: [...draftProblems(draft), ...unknownPlaces(matches)], matches, total: draft.dailyBudget * draft.days };
 }
 
 const ZERO_DECIMAL = new Set(['JPY', 'KRW', 'VND', 'CLP', 'PYG', 'ISK', 'HUF', 'TWD', 'COP', 'CRC', 'IDR']);
-const inFlight = new Set<string>();
 
 export async function publishDraft(id: string): Promise<AdDraft> {
-  if (inFlight.has(id)) throw new Error('This draft is already being sent.');
-  inFlight.add(id);
+  if (!(await takeLock(`publish-${id}`))) throw new Error('This draft is already being sent.');
   try {
     let draft = await getDraft(id);
     if (draft.status === 'sent') return draft;
     if (draft.status !== 'approved') throw new Error('Approve the draft before sending it to Meta.');
     const { pageId, adAccountId } = requireMeta();
-    const { problems } = await previewPublish(id);
+    const { matches, targeting } = await resolveTargeting(draft);
+    const problems = [...draftProblems(draft), ...unknownPlaces(matches)];
     if (problems.length) throw new Error(problems.join(' '));
 
-    const { targeting } = await resolveTargeting(draft);
     const { currency } = await metaFetch(`/${adAccountId}`, { fields: 'currency' });
     const budget = draft.dailyBudget * (ZERO_DECIMAL.has(currency) ? 1 : 100);
     const name = `${draft.businessName} - ${draft.goal === 'leads' ? 'Leads' : 'Website visits'} - ${draft.createdAt.slice(0, 10)}`;
@@ -182,6 +181,6 @@ export async function publishDraft(id: string): Promise<AdDraft> {
     }
     return saveDraft({ ...draft, status: 'sent' });
   } finally {
-    inFlight.delete(id);
+    await releaseLock(`publish-${id}`);
   }
 }

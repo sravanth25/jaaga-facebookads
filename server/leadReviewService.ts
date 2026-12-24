@@ -1,8 +1,8 @@
-import crypto from 'crypto';
 import { MetaLead } from '../src/types';
 import { cleanRules, DEFAULT_RULES, isMetaFormLead, LeadRules, LeadResult, scoreLead, Verdict } from '../src/lib/leadScoring';
 import { getRecord, listRecords, putRecords } from './recordStore';
-import { queryLeads } from './supabaseService';
+import { queryLeads } from './leadStore';
+import { buildLeadEvent, eventsToJson } from './leadEvent';
 import { GRAPH_URL } from './metaService';
 
 export interface LeadReview {
@@ -41,28 +41,6 @@ export async function setOverride(id: string, override: 'best' | 'false' | null)
   await putRecords('review', [{ id, data: { ...current, override } }]);
 }
 
-const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
-
-export function buildLeadEvent(lead: MetaLead, now: number) {
-  const phone = (lead.phone || '').replace(/\D/g, '');
-  const email = (lead.email || '').trim().toLowerCase();
-  return {
-    event_name: 'Qualified Lead',
-    event_time: Math.floor(now / 1000),
-    event_id: `${lead.id}_qualified`, // Meta drops repeats with the same ID
-    action_source: 'system_generated',
-    user_data: {
-      lead_id: lead.id,
-      ...(phone.length >= 8 ? { ph: [sha256(phone)] } : {}),
-      ...(/\S+@\S+\.\S+/.test(email) ? { em: [sha256(email)] } : {}),
-    },
-    custom_data: { event_source: 'crm', lead_event_source: 'Jaaga Dashboard' },
-  };
-}
-
-/** lead_id must be a JSON number, but 17 digits is too long for a JavaScript number, so write it as raw digits. */
-export const eventsToJson = (events: any[]) => JSON.stringify(events).replace(/"lead_id":"(\d+)"/g, '"lead_id":$1');
-
 async function postEvents(events: any[], testCode?: string) {
   const body = new URLSearchParams({
     data: eventsToJson(events),
@@ -87,12 +65,13 @@ export async function sendBestLeads({ dryRun, testCode }: { dryRun: boolean; tes
     notFromMetaForm: best.length - fromForms.length,
   };
   if (dryRun) return { ...summary, sent: 0, failed: 0 };
-  if (!/^\d+$/.test(process.env.META_DATASET_ID || '')) throw new Error('Add META_DATASET_ID (your Meta Pixel / dataset ID) in your hosting settings first.');
-  if (!process.env.META_CAPI_TOKEN && !process.env.META_ACCESS_TOKEN) throw new Error('Add META_ACCESS_TOKEN in your hosting settings first.');
+  if (!/^\d+$/.test(process.env.META_DATASET_ID || '')) throw new Error('Add META_DATASET_ID (your Meta Pixel / dataset ID) in Cloudflare first.');
+  if (!process.env.META_CAPI_TOKEN && !process.env.META_ACCESS_TOKEN) throw new Error('Add META_ACCESS_TOKEN in Cloudflare first.');
 
   let sent = 0;
   let failed = 0;
   let lastError = '';
+  let requests = 0; // Cloudflare's free plan allows 50 outside requests at a time
   const markSent = async (leads: ReviewedLead[]) => {
     sent += leads.length;
     if (testCode) return; // test events must not count as really sent
@@ -102,10 +81,11 @@ export async function sendBestLeads({ dryRun, testCode }: { dryRun: boolean; tes
     })));
   };
 
-  for (let i = 0; i < ready.length; i += 100) {
+  for (let i = 0; i < ready.length && requests < 25; i += 100) {
     const batch = ready.slice(i, i + 100);
     const events = batch.map((l) => buildLeadEvent(l, Date.now()));
     let batchOk = true;
+    requests++;
     try {
       await postEvents(events, testCode);
     } catch (err: any) {
@@ -118,7 +98,10 @@ export async function sendBestLeads({ dryRun, testCode }: { dryRun: boolean; tes
     }
     // One bad lead rejects the whole batch. If a single one gets through, try the rest one by one.
     const good: ReviewedLead[] = [];
-    for (let j = 0; j < batch.length; j++) {
+    let tried = 0;
+    for (let j = 0; j < batch.length && requests < 40; j++) {
+      requests++;
+      tried++;
       try {
         await postEvents([events[j]], testCode);
         good.push(batch[j]);
@@ -128,11 +111,8 @@ export async function sendBestLeads({ dryRun, testCode }: { dryRun: boolean; tes
       }
     }
     await markSent(good);
-    failed += batch.length - good.length;
-    if (!good.length) {
-      failed = ready.length - sent;
-      break;
-    }
+    failed += tried - good.length;
+    if (!good.length) break;
   }
-  return { ...summary, sent, failed, error: failed ? lastError : undefined };
+  return { ...summary, sent, failed, left: ready.length - sent - failed, error: failed ? lastError : undefined };
 }

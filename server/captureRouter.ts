@@ -1,9 +1,10 @@
 /** Routes that must work without a login: Meta and WhatsApp webhooks, and the website form. */
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
-import { clientIp, rateLimiter, safeEqual, validMetaSignature } from './auth';
+import { env } from 'cloudflare:workers';
+import { clientIp, safeEqual, validMetaSignature } from './auth';
 import { getLeadById, getMetaConfig } from './metaService';
-import { findLead, upsertLead } from './supabaseService';
+import { findLead, saveLeads } from './leadStore';
 import { cleanPhone } from './sheetService';
 
 export const captureRouter = Router();
@@ -43,19 +44,20 @@ captureRouter.post('/meta/webhook', async (req, res) => {
           const id = change.field === 'leadgen' && change.value?.leadgen_id;
           if (!id || !/^\d+$/.test(String(id))) continue;
           const lead = await getLeadById(String(id));
-          await upsertLead({
+          await saveLeads([{
             id: String(lead.id || id),
             field_data: lead.field_data,
             campaign_id: lead.campaign_id,
             adset_id: lead.adset_id,
             ad_id: lead.ad_id,
             form_id: lead.form_id,
+            source: 'meta',
             created_time: lead.created_time,
-          });
+          }]);
         }
       }
     }
-    // Reply only after saving: a serverless host may stop as soon as the reply is sent
+    // Reply only after saving: Cloudflare may stop the work once the reply is sent
     res.status(200).send('EVENT_RECEIVED');
   } catch (err: any) {
     console.error('Lead webhook error:', err.message);
@@ -101,7 +103,7 @@ async function saveWhatsApp(msg: any, contacts: any[]) {
   if (msg.id && seen.includes(msg.id)) return; // WhatsApp repeats deliveries
   const name = contacts.find((c) => c.wa_id === msg.from)?.profile?.name || existing?.full_name || phone;
   const ad = msg.referral;
-  await upsertLead({
+  await saveLeads([{
     id,
     full_name: String(name).slice(0, 120),
     phone,
@@ -111,15 +113,13 @@ async function saveWhatsApp(msg: any, contacts: any[]) {
       { name: 'message', values: [...value('message'), messageText(msg)].slice(-10) },
       ...(ad?.headline ? [{ name: 'from_ad', values: [String(ad.headline)] }] : fields.filter((f) => f.name === 'from_ad')),
       { name: 'message_ids', values: [...seen, String(msg.id || '')].filter(Boolean).slice(-30) },
-      { name: 'source', values: ['whatsapp'] },
     ],
+    source: 'whatsapp',
     created_time: existing?.created_time || new Date(Number(msg.timestamp) * 1000 || Date.now()).toISOString(),
-  });
+  }]);
 }
 
 // ---------------------------------------------------------------- Website form
-const formLimit = rateLimiter(10, 10 * 60 * 1000);
-
 /** The form works only on websites listed in WEBSITE_ORIGINS, e.g. "mybusiness.com, shop.mybusiness.com" */
 export function originAllowed(origin: string): boolean {
   let host: string;
@@ -149,9 +149,8 @@ captureRouter.use('/public/leads', (req, res, next) => {
 captureRouter.post('/public/leads', async (req, res) => {
   const b = req.body || {};
   if (b.website_url) return res.json({ success: true }); // hidden field that only bots fill in
-  const ip = clientIp(req);
-  if (formLimit.blocked(ip)) return res.status(429).json({ error: 'Too many messages. Please try again later.' });
-  formLimit.hit(ip);
+  const { success } = await env.FORM_LIMIT.limit({ key: clientIp(req) });
+  if (!success) return res.status(429).json({ error: 'Too many messages. Please try again in a minute.' });
 
   const text = (v: any, max = 200) => String(v ?? '').trim().slice(0, max);
   const name = text(b.name, 120);
@@ -159,7 +158,7 @@ captureRouter.post('/public/leads', async (req, res) => {
   const email = text(b.email, 160);
   if (!name || phone.length < 8) return res.status(400).json({ error: 'Please enter your name and phone number.' });
   try {
-    await upsertLead({
+    await saveLeads([{
       id: `web_${crypto.randomUUID()}`,
       full_name: name,
       phone,
@@ -168,10 +167,10 @@ captureRouter.post('/public/leads', async (req, res) => {
         ...(['city', 'budget'] as const).filter((k) => text(b[k])).map((k) => ({ name: k, values: [text(b[k])] })),
         ...(text(b.message) ? [{ name: 'message', values: [text(b.message, 1000)] }] : []),
         ...(text(b.page) ? [{ name: 'page', values: [text(b.page, 500)] }] : []),
-        { name: 'source', values: ['website'] },
       ],
+      source: 'website',
       created_time: new Date().toISOString(),
-    });
+    }]);
     res.json({ success: true });
   } catch (err: any) {
     console.error('Website lead error:', err.message);

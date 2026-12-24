@@ -9,7 +9,7 @@ export const ConnectionsPanel: React.FC<{ settings: ConnectionSettings | null }>
     ['META_APP_SECRET', settings.ready.appSecret, 'WhatsApp leads, and proof that events really come from Meta'],
     ['META_DATASET_ID', settings.ready.dataset, 'Sending best leads to Meta'],
     ['GEMINI_API_KEY', settings.ready.gemini, 'AI ad drafts and the Ask AI button'],
-    ['CRON_SECRET', settings.ready.cronSecret, 'Automatic Google Sheet sync'],
+    ['LEADS_SHEET_PUBHTML_URL', settings.ready.sheet, 'Google Sheet leads, every 15 minutes'],
     ['WEBSITE_ORIGINS', !!settings.websiteOrigins, 'Website enquiry form'],
   ];
   return (

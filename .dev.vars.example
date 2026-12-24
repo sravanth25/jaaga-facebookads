@@ -1,12 +1,12 @@
+# For your own computer, copy this file to .dev.vars. In production, add the same names in
+# Cloudflare: Workers & Pages > jaaga-ads > Settings > Variables and Secrets.
+# The database needs no setting: Cloudflare creates it on the first deploy.
+
 # REQUIRED. Dashboard login password, at least 12 characters. The dashboard stays locked without it.
 APP_PASSWORD=""
 
 # The address where this dashboard is hosted, e.g. https://ads.mybusiness.com
-APP_URL="MY_APP_URL"
-
-# Supabase storage. Run schema-meta-ads.sql first. The service key is secret.
-SUPABASE_URL=""
-SUPABASE_SERVICE_KEY=""
+APP_URL=""
 
 # Meta Ads & Marketing API
 META_ACCESS_TOKEN=""
@@ -21,14 +21,13 @@ META_DATASET_ID=""
 META_CAPI_TOKEN=""
 
 # AI ad drafts and lead opinions
-GEMINI_API_KEY="MY_GEMINI_API_KEY"
+GEMINI_API_KEY=""
 GEMINI_MODEL=""
 
 # Websites allowed to use the enquiry form, separated by commas, e.g. mybusiness.com
 WEBSITE_ORIGINS=""
 
-# Google Sheets lead auto-sync. CRON_SECRET is needed for the automatic sync to run.
+# Google Sheets lead auto-sync, every 15 minutes
 LEADS_SHEET_PUBHTML_URL=""
 LEADS_SHEET_CSV_URL=""
 LEADS_SHEET_CSV_URLS=""
-CRON_SECRET=""

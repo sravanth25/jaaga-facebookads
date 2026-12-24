@@ -62,7 +62,7 @@ export const LoginGate: React.FC = () => {
         {state === 'offline' && <p className="mt-3 text-sm text-slate-600">The server did not answer. Reload the page to try again.</p>}
         {state === 'setup' && (
           <p className="mt-3 text-sm text-slate-600">
-            Add <code className="font-mono font-bold">APP_PASSWORD</code> (at least 12 characters) in your hosting settings, then deploy again. The
+            Add <code className="font-mono font-bold">APP_PASSWORD</code> (at least 12 characters) in Cloudflare under Settings, Variables and Secrets. The
             dashboard stays locked until then so nobody else can see your leads.
           </p>
         )}

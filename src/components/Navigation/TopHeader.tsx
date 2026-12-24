@@ -11,7 +11,6 @@ interface TopHeaderProps {
   onRefresh: () => void;
   isRefreshing?: boolean;
   hasToken?: boolean;
-  hasSupabase?: boolean;
   onToggleMobileMenu?: () => void;
 }
 
@@ -23,7 +22,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onRefresh,
   isRefreshing = false,
   hasToken = false,
-  hasSupabase = false,
   onToggleMobileMenu,
 }) => {
   const [showCustomModal, setShowCustomModal] = useState(false);
@@ -94,11 +92,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
               <AlertCircle className="h-3.5 w-3.5" /> Meta Token Required
-            </span>
-          )}
-          {hasSupabase && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Supabase
             </span>
           )}
         </div>

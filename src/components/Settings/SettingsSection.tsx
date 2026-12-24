@@ -87,27 +87,13 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           </div>
         </div>
 
-        {/* Supabase Status */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <Database className="h-5 w-5 text-emerald-600" />
-              <h3 className="font-bold text-slate-900 dark:text-white text-sm">Supabase Persistence</h3>
-            </div>
-            {settings?.hasSupabase ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-400">
-                <CheckCircle2 className="h-3.5 w-3.5" /> Supabase Connected
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-950/80 dark:text-amber-400">
-                <XCircle className="h-3.5 w-3.5" /> Memory Fallback
-              </span>
-            )}
+          <div className="flex items-center gap-2 mb-3">
+            <Database className="h-5 w-5 text-emerald-600" />
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm">Database</h3>
           </div>
-          <p className="text-xs text-slate-500">
-            {settings?.hasSupabase
-              ? 'Lead submissions and custom view presets are persisted directly in Supabase Postgres.'
-              : 'Add SUPABASE_URL and SUPABASE_SERVICE_KEY to enable durable cloud lead storage.'}
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Leads, rules and ad drafts are saved in your Cloudflare D1 database.
           </p>
         </div>
       </div>
@@ -228,9 +214,6 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
           </li>
           <li className="pl-1">
             <strong className="text-slate-900 dark:text-white">Subscribe Page Webhook:</strong> App Dashboard &gt; Webhooks &gt; Page &gt; subscribe field <code className="font-mono">leadgen</code> with Callback URL and Verify Token above.
-          </li>
-          <li className="pl-1">
-            <strong className="text-slate-900 dark:text-white">Run Supabase SQL:</strong> Execute <code className="font-mono bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded">schema-meta-ads.sql</code> in your Supabase SQL Editor.
           </li>
         </ol>
       </div>

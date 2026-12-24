@@ -11,19 +11,10 @@ import {
   parseCostPerAction,
   parseRoas,
 } from './metaService';
-import {
-  queryLeads,
-  queryForms,
-  querySheets,
-  upsertLead,
-  upsertForm,
-  getMetricView,
-  saveMetricView,
-  hasSupabaseConfig,
-} from './supabaseService';
+import { queryLeads, querySheets, saveLeads, getMetricView, saveMetricView } from './leadStore';
 import { reviewLeads } from './leadReviewService';
 import { leadSource } from '../src/lib/leadScoring';
-import { syncSheetLeads } from './sheetService';
+import { hasSheetConfig, syncSheetLeads } from './sheetService';
 import { getDatePresetBounds } from '../src/lib/formatters';
 import { METRIC_CATALOG, DEFAULT_OVERVIEW_METRICS } from '../src/lib/metrics';
 
@@ -529,76 +520,52 @@ apiRouter.get('/leads/export', async (req: Request, res: Response) => {
 });
 
 // -------------------------------------------------------------
-// POST /api/leads/sync & POST/GET /api/leads/sync-cron
+// POST /api/leads/sync (from Meta) and /api/leads/sync-sheet (from Google Sheets)
 // -------------------------------------------------------------
-const handleLeadSync = async (req: Request, res: Response) => {
+apiRouter.post('/leads/sync', async (_req: Request, res: Response) => {
   try {
-    const { pageId } = getMetaConfig();
-    if (!pageId) {
-      return res.status(400).json({ error: 'META_PAGE_ID environment variable is required to sync leadgen forms and leads.' });
-    }
-
-    // 1. Fetch lead forms via GET /{META_PAGE_ID}/leadgen_forms
+    if (!getMetaConfig().pageId) return res.status(400).json({ error: 'Add META_PAGE_ID in Cloudflare first.' });
     const forms = await getLeadgenForms();
-    let totalLeadsSynced = 0;
-
+    let found = 0;
+    const problems: string[] = [];
     for (const form of forms) {
-      await upsertForm({
-        id: form.id,
-        name: form.name,
-        page_id: pageId,
-      });
-
-      // 2. Fetch leads for each form via GET /{form_id}/leads
       try {
-        const formLeads = await getFormLeads(form.id);
-        for (const lead of formLeads) {
-          await upsertLead({
-            id: lead.id,
-            field_data: lead.field_data,
-            campaign_id: lead.campaign_id,
-            adset_id: lead.adset_id,
-            ad_id: lead.ad_id,
-            form_id: form.id,
-            form_name: form.name,
-            created_time: lead.created_time,
-          });
-          totalLeadsSynced++;
-        }
+        const leads = await getFormLeads(form.id);
+        await saveLeads(leads.map((lead: any) => ({
+          id: lead.id,
+          field_data: lead.field_data,
+          campaign_id: lead.campaign_id,
+          adset_id: lead.adset_id,
+          ad_id: lead.ad_id,
+          form_id: form.id,
+          form_name: form.name,
+          created_time: lead.created_time,
+          source: 'meta',
+        })));
+        found += leads.length;
       } catch (err: any) {
-        console.error(`Error syncing leads for form ${form.id}:`, err.message);
+        problems.push(`${form.name}: ${err.message}`);
       }
     }
-
+    if (problems.length && !found) return res.status(502).json({ error: problems[0] });
     res.json({
       success: true,
       formsSynced: forms.length,
-      leadsSynced: totalLeadsSynced,
-      message: `Successfully synced ${forms.length} forms and ${totalLeadsSynced} leads from Meta Page.`,
+      leadsSynced: found,
+      message: `Synced ${found} leads from ${forms.length} forms.${problems.length ? ` ${problems.length} forms failed: ${problems[0]}` : ''}`,
     });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Failed to sync leads from Meta API.' });
   }
-};
+});
 
-apiRouter.post('/leads/sync', handleLeadSync);
-apiRouter.post('/leads/sync-cron', handleLeadSync);
-apiRouter.get('/leads/sync-cron', handleLeadSync);
-
-// -------------------------------------------------------------
-// GET & POST /api/leads/sync-sheet
-// -------------------------------------------------------------
-const handleSheetSync = async (req: Request, res: Response) => {
+apiRouter.post('/leads/sync-sheet', async (_req: Request, res: Response) => {
   try {
-    const result = await syncSheetLeads();
-    return res.json(result);
+    res.json(await syncSheetLeads());
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Failed to sync leads from Google Sheet.' });
+    res.status(500).json({ error: err.message || 'Failed to sync leads from Google Sheet.' });
   }
-};
-
-apiRouter.get('/leads/sync-sheet', handleSheetSync);
-apiRouter.post('/leads/sync-sheet', handleSheetSync);
+});
 
 // -------------------------------------------------------------
 // GET /api/forms
@@ -612,14 +579,6 @@ apiRouter.get('/forms', async (req: Request, res: Response) => {
   try {
     // Fetch lead forms directly via GET /{META_PAGE_ID}/leadgen_forms
     const forms = await getLeadgenForms();
-    for (const form of forms) {
-      await upsertForm({
-        id: form.id,
-        name: form.name,
-        page_id: pageId,
-      });
-    }
-
     res.json({ items: forms });
   } catch (err: any) {
     res.json({ items: [], warning: err.message || 'Failed to fetch leadgen forms from Meta Page.' });
@@ -631,7 +590,7 @@ apiRouter.get('/forms', async (req: Request, res: Response) => {
 // -------------------------------------------------------------
 apiRouter.get('/settings', (req: Request, res: Response) => {
   const config = getMetaConfig();
-  const rawHost = req.headers?.host || process.env.VERCEL_URL || 'localhost:3000';
+  const rawHost = req.headers?.host || 'localhost:3000';
   const cleanHost = rawHost.replace(/^https?:\/\//, '');
 
   let appUrl = `https://${cleanHost}`;
@@ -654,16 +613,14 @@ apiRouter.get('/settings', (req: Request, res: Response) => {
     webhookUrl,
     verifyToken: config.verifyToken || 'Not set',
     hasToken: !!process.env.META_ACCESS_TOKEN,
-    hasSupabase: !!process.env.SUPABASE_URL,
     whatsappWebhookUrl: webhookUrl.replace('/meta/webhook', '/whatsapp/webhook'),
     websiteOrigins: process.env.WEBSITE_ORIGINS || '',
     ready: {
-      cronSecret: !!process.env.CRON_SECRET,
+      sheet: hasSheetConfig(),
       appSecret: !!process.env.META_APP_SECRET,
       dataset: !!process.env.META_DATASET_ID,
       gemini: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY',
     },
-    hasSheetUrl: !!(process.env.LEADS_SHEET_PUBHTML_URL || process.env.LEADS_SHEET_CSV_URLS || process.env.LEADS_SHEET_CSV_URL),
     appUrl,
   });
 });

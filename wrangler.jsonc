@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "jaaga-ads",
+  "main": "server/worker.ts",
+  "alias": { "body-parser": "./server/noBodyParser.ts" },
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Keeps settings you add in the Cloudflare dashboard when a new version is deployed
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // No database_id on purpose: Cloudflare creates the database on the first deploy.
+  // The tables are created by server/db.ts the first time they are needed.
+  "d1_databases": [{ "binding": "DB" }],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "ratelimits": [
+    { "name": "LOGIN_LIMIT", "namespace_id": "7301", "simple": { "limit": 6, "period": 60 } },
+    { "name": "FORM_LIMIT", "namespace_id": "7302", "simple": { "limit": 5, "period": 60 } }
+  ]
+}

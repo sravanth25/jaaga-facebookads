@@ -5,7 +5,6 @@ import { captureRouter } from './captureRouter';
 import { growthRouter } from './growthRouter';
 import { apiRouter } from './apiRouter';
 
-/** The whole API. Used by both the local server and Vercel, so the two cannot drift apart. */
 export const api = Router();
 
 api.use(readBody);

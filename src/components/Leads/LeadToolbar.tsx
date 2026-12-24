@@ -66,10 +66,10 @@ export const LeadToolbar: React.FC<Props> = ({ leads, filter, onFilter, onReload
     act(async () => {
       const r = await api('/leads/send-best', { body: { dryRun: false, testCode } });
       await onReload();
-      if (!r.failed) setOpen(null);
+      setOpen(null);
       setMessage({
         ok: !r.failed,
-        text: `${r.sent} ${r.sent === 1 ? 'lead' : 'leads'} ${testCode ? 'sent as a test' : 'sent to Meta'}.${r.failed ? ` ${r.failed} not sent: ${r.error}` : ''}`,
+        text: `${r.sent} ${r.sent === 1 ? 'lead' : 'leads'} ${testCode ? 'sent as a test' : 'sent to Meta'}.${r.failed ? ` ${r.failed} not sent: ${r.error}` : ''}${r.left ? ` ${r.left} still waiting, press Send again.` : ''}`,
       });
     });
 

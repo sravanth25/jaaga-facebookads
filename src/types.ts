@@ -121,11 +121,10 @@ export interface ConnectionSettings {
   webhookUrl: string;
   verifyToken: string;
   hasToken: boolean;
-  hasSupabase: boolean;
   appUrl: string;
   whatsappWebhookUrl: string;
   websiteOrigins: string;
-  ready: { cronSecret: boolean; appSecret: boolean; dataset: boolean; gemini: boolean };
+  ready: { sheet: boolean; appSecret: boolean; dataset: boolean; gemini: boolean };
 }
 
 export interface AdDraft {
