@@ -6,7 +6,6 @@ import {
   getCampaigns,
   getLeadgenForms,
   getFormLeads,
-  getLeadById,
   testMetaConnection,
   parseActions,
   parseCostPerAction,
@@ -22,6 +21,8 @@ import {
   saveMetricView,
   hasSupabaseConfig,
 } from './supabaseService';
+import { reviewLeads } from './leadReviewService';
+import { leadSource } from '../src/lib/leadScoring';
 import { syncSheetLeads } from './sheetService';
 import { getDatePresetBounds } from '../src/lib/formatters';
 import { METRIC_CATALOG, DEFAULT_OVERVIEW_METRICS } from '../src/lib/metrics';
@@ -477,7 +478,7 @@ apiRouter.get('/leads', async (req: Request, res: Response) => {
 
     const sheets = await querySheets();
 
-    res.json({ items: leads, count: leads.length, sheets });
+    res.json({ items: await reviewLeads(leads), count: leads.length, sheets });
   } catch (err: any) {
     res.status(500).json({ error: err.message || 'Error querying leads' });
   }
@@ -503,16 +504,19 @@ apiRouter.get('/leads/export', async (req: Request, res: Response) => {
       until,
     });
 
-    const headers = ['Lead ID', 'Full Name', 'Phone', 'Email', 'Campaign ID', 'Form ID', 'Created Time'];
-    const rows = leads.map((l) => [
-      `"${l.id}"`,
-      `"${(l.full_name || '').replace(/"/g, '""')}"`,
-      `"${(l.phone || '').replace(/"/g, '""')}"`,
-      `"${(l.email || '').replace(/"/g, '""')}"`,
-      `"${l.campaign_id || ''}"`,
-      `"${l.form_id || ''}"`,
-      `"${l.created_time || ''}"`,
-    ]);
+    // A cell starting with = + - @ can run as a formula in Excel
+    const cell = (v: any) => {
+      const t = String(v ?? '');
+      return `"${(/^[=+\-@\t\r]/.test(t) && !/^\+?[\d\s-]+$/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+    };
+    const verdictLabel = { best: 'Best', false: 'False', review: 'Needs review' };
+    const headers = ['Lead ID', 'Full Name', 'Phone', 'Email', 'Campaign ID', 'Form ID', 'Created Time', 'Source', 'Result', 'Why'];
+    const rows = (await reviewLeads(leads))
+      .filter((l) => !req.query.verdict || l.verdict === req.query.verdict)
+      .map((l) => [
+        l.id, l.full_name, l.phone, l.email, l.campaign_id, l.form_id, l.created_time, leadSource(l), verdictLabel[l.verdict],
+        l.override ? 'Marked by you' : l.checks.filter((c) => c.state !== 'pass').map((c) => c.text).join('; '),
+      ].map(cell));
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
 
@@ -585,13 +589,6 @@ apiRouter.get('/leads/sync-cron', handleLeadSync);
 // GET & POST /api/leads/sync-sheet
 // -------------------------------------------------------------
 const handleSheetSync = async (req: Request, res: Response) => {
-  const expectedSecret = process.env.CRON_SECRET;
-  const providedSecret = req.query.secret as string;
-
-  if (expectedSecret && providedSecret !== expectedSecret) {
-    return res.status(401).json({ error: 'Unauthorized: Invalid secret.' });
-  }
-
   try {
     const result = await syncSheetLeads();
     return res.json(result);
@@ -658,7 +655,14 @@ apiRouter.get('/settings', (req: Request, res: Response) => {
     verifyToken: config.verifyToken || 'Not set',
     hasToken: !!process.env.META_ACCESS_TOKEN,
     hasSupabase: !!process.env.SUPABASE_URL,
-    cronSecret: process.env.CRON_SECRET || '',
+    whatsappWebhookUrl: webhookUrl.replace('/meta/webhook', '/whatsapp/webhook'),
+    websiteOrigins: process.env.WEBSITE_ORIGINS || '',
+    ready: {
+      cronSecret: !!process.env.CRON_SECRET,
+      appSecret: !!process.env.META_APP_SECRET,
+      dataset: !!process.env.META_DATASET_ID,
+      gemini: !!process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY',
+    },
     hasSheetUrl: !!(process.env.LEADS_SHEET_PUBHTML_URL || process.env.LEADS_SHEET_CSV_URLS || process.env.LEADS_SHEET_CSV_URL),
     appUrl,
   });
@@ -679,56 +683,3 @@ apiRouter.get('/test-connection', async (req: Request, res: Response) => {
   }
 });
 
-// -------------------------------------------------------------
-// GET & POST /api/meta/webhook (Leadgen Webhook)
-// -------------------------------------------------------------
-apiRouter.get('/meta/webhook', (req: Request, res: Response) => {
-  const mode = req.query['hub.mode'];
-  const token = req.query['hub.verify_token'];
-  const challenge = req.query['hub.challenge'];
-
-  const verifyToken = process.env.META_LEADGEN_VERIFY_TOKEN || getMetaConfig().verifyToken;
-
-  if (mode === 'subscribe' && token && token === verifyToken) {
-    console.log('Webhook verification successful.');
-    return res.status(200).send(String(challenge || ''));
-  }
-
-  res.status(403).send('Forbidden');
-});
-
-apiRouter.post('/meta/webhook', async (req: Request, res: Response) => {
-  // Respond 200 fast as required by Meta Webhooks
-  res.status(200).send('EVENT_RECEIVED');
-
-  try {
-    const body = req.body;
-    if (body && body.object === 'page' && Array.isArray(body.entry)) {
-      for (const entry of body.entry) {
-        if (Array.isArray(entry.changes)) {
-          for (const change of entry.changes) {
-            if (change.field === 'leadgen' && change.value?.leadgen_id) {
-              const leadgenId = change.value.leadgen_id;
-              console.log(`Received leadgen webhook event for lead ID: ${leadgenId}`);
-
-              const lead = await getLeadById(leadgenId);
-              if (lead) {
-                await upsertLead({
-                  id: lead.id || leadgenId,
-                  field_data: lead.field_data,
-                  campaign_id: lead.campaign_id,
-                  adset_id: lead.adset_id,
-                  ad_id: lead.ad_id,
-                  form_id: lead.form_id,
-                  created_time: lead.created_time,
-                });
-              }
-            }
-          }
-        }
-      }
-    }
-  } catch (err: any) {
-    console.error('Error processing leadgen webhook:', err.message);
-  }
-});

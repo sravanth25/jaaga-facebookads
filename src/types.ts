@@ -123,6 +123,40 @@ export interface ConnectionSettings {
   hasToken: boolean;
   hasSupabase: boolean;
   appUrl: string;
+  whatsappWebhookUrl: string;
+  websiteOrigins: string;
+  ready: { cronSecret: boolean; appSecret: boolean; dataset: boolean; gemini: boolean };
+}
+
+export interface AdDraft {
+  id: string;
+  status: 'draft' | 'approved' | 'sent';
+  createdAt: string;
+  updatedAt: string;
+  url: string;
+  landingUrl: string;
+  businessName: string;
+  summary: string;
+  offer: string;
+  goal: 'leads' | 'traffic';
+  specialCategory: string;
+  audience: {
+    ageMin: number;
+    ageMax: number;
+    gender: 'all' | 'men' | 'women';
+    country: string;
+    locations: string[];
+    interests: string[];
+  };
+  dailyBudget: number;
+  days: number;
+  cta: string;
+  ads: Array<{ headline: string; primaryText: string; description: string }>;
+  imageIdea: string;
+  formQuestions: string[];
+  formId: string;
+  imageHash: string;
+  meta: { campaignId?: string; adsetId?: string; adIds?: string[] };
 }
 
 export interface TestConnectionResult {

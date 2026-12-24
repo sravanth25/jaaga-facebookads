@@ -2,20 +2,17 @@ import express from 'express';
 import path from 'path';
 import dotenv from 'dotenv';
 import { createServer as createViteServer } from 'vite';
-import { apiRouter } from './server/apiRouter';
+import { api } from './server/api';
 import { syncSheetLeads } from './server/sheetService';
 
 dotenv.config();
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
-
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Mount API routes FIRST
-  app.use('/api', apiRouter);
+  app.use('/api', api);
 
   // Vite middleware for development vs static serve for production
   if (process.env.NODE_ENV !== 'production') {

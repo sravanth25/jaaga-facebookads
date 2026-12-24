@@ -2,7 +2,7 @@
  * Service to interface with Meta Marketing API (v25.0) and Lead Ads API
  */
 
-const BASE_URL = 'https://graph.facebook.com/v25.0';
+export const GRAPH_URL = 'https://graph.facebook.com/v25.0';
 
 // Simple in-memory cache to handle rate limits & speed up repeated requests
 const requestCache = new Map<string, { data: any; timestamp: number }>();
@@ -23,7 +23,7 @@ export function getMetaConfig() {
   };
 }
 
-async function metaFetch(endpoint: string, params: Record<string, string> = {}, useCache = true): Promise<any> {
+export async function metaFetch(endpoint: string, params: Record<string, string> = {}, useCache = true): Promise<any> {
   const { token } = getMetaConfig();
   if (!token) {
     throw new Error('META_ACCESS_TOKEN environment variable is not configured.');
@@ -34,7 +34,7 @@ async function metaFetch(endpoint: string, params: Record<string, string> = {}, 
     ...params,
   });
 
-  const url = `${BASE_URL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}?${searchParams.toString()}`;
+  const url = `${GRAPH_URL}${endpoint.startsWith('/') ? endpoint : '/' + endpoint}?${searchParams.toString()}`;
 
   if (useCache && requestCache.has(url)) {
     const cached = requestCache.get(url)!;
@@ -52,7 +52,7 @@ async function metaFetch(endpoint: string, params: Record<string, string> = {}, 
     if (err.code === 200) {
       const adAcc = getMetaConfig().adAccountId;
       message = `Meta Permission Error (#200): Ad account owner has NOT granted 'ads_read' or 'ads_management' permission for ${adAcc || 'the requested account'}. Please assign this Ad Account as an asset to your System User in Meta Business Manager and grant 'ads_read' permission.`;
-    } else if (err.code === 100) {
+    } else if (err.code === 100 && endpoint.includes('leadgen_forms')) {
       const pageId = getMetaConfig().pageId;
       message = `Meta Page ID Error (#100): The requested field or endpoint 'leadgen_forms' is invalid for ID '${pageId}'. Please ensure META_PAGE_ID is set to a valid Facebook Page ID.`;
     } else if (err.code) {
@@ -263,7 +263,15 @@ export async function getFormLeads(formId: string) {
     fields: 'id,field_data,created_time,ad_id,adset_id,campaign_id,form_id',
     limit: '500',
   }, false);
-  return res.data || [];
+  const leads = res.data || [];
+  let next: string | undefined = res.paging?.next;
+  for (let i = 0; next && i < 20; i++) {
+    const page: any = await (await fetch(next)).json();
+    if (page.error) throw new Error(page.error.message);
+    leads.push(...(page.data || []));
+    next = page.paging?.next;
+  }
+  return leads;
 }
 
 /**

@@ -9,9 +9,12 @@ import {
   Moon,
   ExternalLink,
   X,
+  Sparkles,
+  Globe,
+  LogOut,
 } from 'lucide-react';
 
-export type NavTab = 'overview' | 'campaigns' | 'leads' | 'analytics' | 'settings';
+export type NavTab = 'overview' | 'campaigns' | 'leads' | 'drafts' | 'site' | 'analytics' | 'settings';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -20,6 +23,7 @@ interface SidebarProps {
   onToggleDarkMode: () => void;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
+  onLogout: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -29,11 +33,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleDarkMode,
   isMobileOpen = false,
   onCloseMobile,
+  onLogout,
 }) => {
   const navItems: { id: NavTab; label: string; icon: React.ReactNode }[] = [
     { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="h-4 w-4" /> },
     { id: 'campaigns', label: 'Campaigns', icon: <Megaphone className="h-4 w-4" /> },
     { id: 'leads', label: 'Leads', icon: <Users className="h-4 w-4" /> },
+    { id: 'drafts', label: 'Create Ads', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'site', label: 'Website Check', icon: <Globe className="h-4 w-4" /> },
     { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" /> },
     { id: 'settings', label: 'Settings', icon: <Settings className="h-4 w-4" /> },
   ];
@@ -113,6 +120,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>Open Ads Manager</span>
           <ExternalLink className="h-3 w-3" />
         </a>
+
+        <button
+          onClick={onLogout}
+          className="w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-white px-1 transition-colors"
+        >
+          <span>Log out</span>
+          <LogOut className="h-3 w-3" />
+        </button>
       </div>
     </div>
   );

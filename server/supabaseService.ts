@@ -117,45 +117,40 @@ export async function upsertLead(lead: MetaLead): Promise<{ status: 'imported' |
   };
 
   const db = getSupabase();
-  let status: 'imported' | 'updated' = 'imported';
-
-  if (db) {
-    const { data: existing } = await db.from('meta_leads').select('id').eq('id', leadData.id).single();
-    if (existing) {
-      status = 'updated';
-    }
-
-    const { error } = await db.from('meta_leads').upsert({
-      id: leadData.id,
-      full_name: leadData.full_name,
-      phone: leadData.phone,
-      email: leadData.email,
-      field_data: leadData.field_data,
-      campaign_id: leadData.campaign_id,
-      campaign_name: leadData.campaign_name,
-      adset_id: leadData.adset_id,
-      adset_name: leadData.adset_name,
-      ad_id: leadData.ad_id,
-      ad_name: leadData.ad_name,
-      form_id: leadData.form_id,
-      form_name: leadData.form_name,
-      created_time: leadData.created_time,
-      source: leadData.source,
-      synced_at: leadData.synced_at,
-    }, { onConflict: 'id' });
-
-    if (error) {
-      console.error('Supabase upsert lead error:', error);
-      inMemoryStore.leads.set(leadData.id, leadData);
-    }
-  } else {
-    if (inMemoryStore.leads.has(leadData.id)) {
-      status = 'updated';
-    }
+  if (!db) {
+    const status = inMemoryStore.leads.has(leadData.id) ? 'updated' : 'imported';
     inMemoryStore.leads.set(leadData.id, leadData);
+    return { status };
   }
 
-  return { status };
+  const { data: existing } = await db.from('meta_leads').select('id').eq('id', leadData.id).maybeSingle();
+  // Only columns that exist in schema-meta-ads.sql; an unknown column makes Supabase refuse the whole row
+  const { error } = await db.from('meta_leads').upsert({
+    id: leadData.id,
+    full_name: leadData.full_name,
+    phone: leadData.phone,
+    email: leadData.email,
+    field_data: leadData.field_data,
+    campaign_id: leadData.campaign_id,
+    ...(leadData.campaign_name ? { campaign_name: leadData.campaign_name } : {}),
+    adset_id: leadData.adset_id,
+    ad_id: leadData.ad_id,
+    form_id: leadData.form_id,
+    created_time: leadData.created_time,
+    synced_at: leadData.synced_at,
+  }, { onConflict: 'id' });
+
+  // Report the failure instead of hiding it, so the lead is not silently lost
+  if (error) throw new Error(`Lead could not be saved: ${error.message}`);
+  return { status: existing ? 'updated' : 'imported' };
+}
+
+export async function findLead(id: string): Promise<MetaLead | null> {
+  const db = getSupabase();
+  if (!db) return inMemoryStore.leads.get(id) || null;
+  const { data, error } = await db.from('meta_leads').select('*').eq('id', id).maybeSingle();
+  if (error) throw new Error(`Lead could not be read: ${error.message}`);
+  return data as MetaLead | null;
 }
 
 /**
@@ -201,23 +196,24 @@ export async function queryLeads({
   const db = getSupabase();
 
   if (db) {
-    let q = db.from('meta_leads').select('*').order('created_time', { ascending: false });
-
-    if (campaign) q = q.eq('campaign_id', campaign);
-    if (form) q = q.eq('form_id', form);
-    if (sheet) q = q.eq('sheet_name', sheet);
-    if (since) q = q.gte('created_time', `${since}T00:00:00Z`);
-    if (until) q = q.lte('created_time', `${until}T23:59:59Z`);
-
-    if (search) {
-      q = q.or(`full_name.ilike.%${search}%,phone.ilike.%${search}%,email.ilike.%${search}%`);
+    // These characters have a special meaning in Supabase filters
+    const term = (search || '').replace(/[,()"\\%*]/g, ' ').trim();
+    const rows: MetaLead[] = [];
+    // Supabase returns at most 1000 rows at a time
+    for (let from = 0; from < 20_000; from += 1000) {
+      let q = db.from('meta_leads').select('*').order('created_time', { ascending: false }).order('id').range(from, from + 999);
+      if (campaign) q = q.eq('campaign_id', campaign);
+      if (form) q = q.eq('form_id', form);
+      if (sheet) q = q.eq('sheet_name', sheet);
+      if (since) q = q.gte('created_time', `${since}T00:00:00Z`);
+      if (until) q = q.lte('created_time', `${until}T23:59:59Z`);
+      if (term) q = q.or(`full_name.ilike.%${term}%,phone.ilike.%${term}%,email.ilike.%${term}%`);
+      const { data, error } = await q;
+      if (error) throw new Error(`Leads could not be read: ${error.message}`);
+      rows.push(...((data as MetaLead[]) || []));
+      if (!data || data.length < 1000) break;
     }
-
-    const { data, error } = await q;
-    if (!error && data) {
-      return data as MetaLead[];
-    }
-    console.error('Supabase lead query error:', error);
+    return rows;
   }
 
   // Fallback memory search
@@ -311,7 +307,9 @@ export async function getMetricView(scope: 'overview' | 'campaigns'): Promise<Me
       .select('*')
       .eq('scope', scope)
       .eq('is_default', true)
-      .single();
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
 
     if (!error && data) {
       return data as MetricView;

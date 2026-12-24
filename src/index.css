@@ -1,1 +1,4 @@
 @import "tailwindcss";
+
+/* The dark mode button sets a "dark" class; without this line Tailwind only follows the device setting */
+@custom-variant dark (&:where(.dark, .dark *));

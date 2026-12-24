@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { MetaLead, MetaForm, MetaCampaign } from '../../types';
+import { leadSource, Verdict } from '../../lib/leadScoring';
+import { LeadReviewPanel, ReviewedLead, VerdictBadge } from './LeadReview';
+import { LeadToolbar } from './LeadToolbar';
 import { formatDate } from '../../lib/formatters';
 import {
   Search,
@@ -18,7 +21,8 @@ import {
 } from 'lucide-react';
 
 interface LeadsSectionProps {
-  leads: MetaLead[];
+  leads: ReviewedLead[];
+  onReload: () => Promise<void> | void;
   forms: MetaForm[];
   campaigns: MetaCampaign[];
   sheets?: string[];
@@ -36,7 +40,8 @@ interface LeadsSectionProps {
 }
 
 export const LeadsSection: React.FC<LeadsSectionProps> = ({
-  leads,
+  leads: allLeads,
+  onReload,
   forms,
   campaigns,
   sheets = [],
@@ -52,7 +57,9 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
   selectedSheet = '',
   searchQuery,
 }) => {
-  const [activeLeadDrawer, setActiveLeadDrawer] = useState<MetaLead | null>(null);
+  const [activeLeadDrawer, setActiveLeadDrawer] = useState<ReviewedLead | null>(null);
+  const [verdictFilter, setVerdictFilter] = useState<Verdict | ''>('');
+  const leads = verdictFilter ? allLeads.filter((l) => l.verdict === verdictFilter) : allLeads;
   const [isSheetSyncing, setIsSheetSyncing] = useState(false);
   const [sheetSyncMessage, setSheetSyncMessage] = useState<{
     type: 'success' | 'error';
@@ -66,6 +73,8 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
     if (selectedSheet) params.set('sheet', selectedSheet);
     if (searchQuery) params.set('search', searchQuery);
 
+    if (verdictFilter) params.set('verdict', verdictFilter);
+
     window.open(`/api/leads/export?${params.toString()}`, '_blank');
   };
 
@@ -73,20 +82,7 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
     setIsSheetSyncing(true);
     setSheetSyncMessage(null);
     try {
-      let secretParam = '';
-      try {
-        const sRes = await fetch('/api/settings');
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          if (sData.cronSecret) {
-            secretParam = `?secret=${encodeURIComponent(sData.cronSecret)}`;
-          }
-        }
-      } catch (e) {
-        // Ignore
-      }
-
-      const res = await fetch(`/api/leads/sync-sheet${secretParam}`);
+      const res = await fetch('/api/leads/sync-sheet', { method: 'POST' });
       const data = await res.json();
 
       if (!res.ok || data.error) {
@@ -103,9 +99,7 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
           type: 'success',
           text: `Sheet Sync Result: ${data.imported ?? 0} imported, ${data.skipped ?? 0} skipped (Total: ${data.total ?? 0}).${perSheetSummary}`,
         });
-        if (onSyncLeads) {
-          onSyncLeads();
-        }
+        onReload();
       }
     } catch (err: any) {
       setSheetSyncMessage({
@@ -217,6 +211,8 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
         </div>
       </div>
 
+      <LeadToolbar leads={allLeads} filter={verdictFilter} onFilter={setVerdictFilter} onReload={onReload} />
+
       {/* Sync Message Banner */}
       {sheetSyncMessage && (
         <div
@@ -243,6 +239,7 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
             <thead className="bg-slate-50 dark:bg-slate-800/80 uppercase text-[10px] font-bold text-slate-400 border-b border-slate-200 dark:border-slate-800 select-none">
               <tr>
                 <th className="px-4 py-3.5">Full Name</th>
+                <th className="px-4 py-3.5">Result</th>
                 <th className="px-4 py-3.5">Phone Number</th>
                 <th className="px-4 py-3.5">Email Address</th>
                 <th className="px-4 py-3.5">Campaign ID / Name</th>
@@ -255,14 +252,14 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
               {isLoading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <tr key={i} className="animate-pulse">
-                    <td colSpan={7} className="px-4 py-4">
+                    <td colSpan={8} className="px-4 py-4">
                       <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-full" />
                     </td>
                   </tr>
                 ))
               ) : leads.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-12 text-slate-400">
+                  <td colSpan={8} className="text-center py-12 text-slate-400">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <User className="h-8 w-8 text-slate-300 dark:text-slate-600" />
                       <p className="text-xs font-medium">No leads captured yet or matching filter.</p>
@@ -285,12 +282,13 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
                     <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">
                       <div className="flex items-center gap-2">
                         <span>{lead.full_name || 'Anonymous'}</span>
-                        {lead.source === 'sheet' && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800">
-                            {lead.sheet_name || 'Sheet'}
-                          </span>
-                        )}
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800">
+                          {leadSource(lead) === 'Sheet' ? lead.sheet_name || 'Sheet' : leadSource(lead)}
+                        </span>
                       </div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <VerdictBadge lead={lead} />
                     </td>
                     <td className="px-4 py-3.5 font-mono text-slate-600 dark:text-slate-300">
                       {lead.phone || '—'}
@@ -339,6 +337,12 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
               </div>
 
               <div className="p-5 space-y-6 overflow-y-auto max-h-[calc(100vh-140px)]">
+                <LeadReviewPanel
+                  key={activeLeadDrawer.id}
+                  lead={allLeads.find((l) => l.id === activeLeadDrawer.id) || activeLeadDrawer}
+                  onReload={onReload}
+                />
+
                 {/* Basic Meta Cards */}
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
@@ -358,11 +362,11 @@ export const LeadsSection: React.FC<LeadsSectionProps> = ({
                 {/* All Form Answers */}
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">
-                    Form Answers (field_data)
+                    Answers
                   </h4>
                   {activeLeadDrawer.field_data && activeLeadDrawer.field_data.length > 0 ? (
                     <div className="space-y-2">
-                      {activeLeadDrawer.field_data.map((item, idx) => (
+                      {activeLeadDrawer.field_data.filter((f) => f.name !== 'message_ids').map((item, idx) => (
                         <div
                           key={idx}
                           className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800"

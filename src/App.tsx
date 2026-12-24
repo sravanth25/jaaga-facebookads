@@ -4,14 +4,17 @@ import { TopHeader } from './components/Navigation/TopHeader';
 import { OverviewSection } from './components/Overview/OverviewSection';
 import { CampaignsSection } from './components/Campaigns/CampaignsSection';
 import { LeadsSection } from './components/Leads/LeadsSection';
+import { ReviewedLead } from './components/Leads/LeadReview';
 import { AnalyticsSection } from './components/Analytics/AnalyticsSection';
 import { SettingsSection } from './components/Settings/SettingsSection';
+import { DraftsSection } from './components/Drafts/DraftsSection';
+import { SiteCheckSection } from './components/SiteCheck/SiteCheckSection';
 import { MetricPickerModal } from './components/MetricPicker/MetricPickerModal';
-import { DateRange, OverviewKPI, TimeSeriesPoint, MetaCampaign, MetaLead, MetaForm, ConnectionSettings } from './types';
+import { DateRange, OverviewKPI, TimeSeriesPoint, MetaCampaign, MetaForm, ConnectionSettings } from './types';
 import { DEFAULT_OVERVIEW_METRICS, DEFAULT_CAMPAIGN_METRICS } from './lib/metrics';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 
-export default function App() {
+export default function App({ onLogout }: { onLogout: () => void }) {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -38,7 +41,7 @@ export default function App() {
   const [campaigns, setCampaigns] = useState<MetaCampaign[]>([]);
 
   // Leads Data
-  const [leads, setLeads] = useState<MetaLead[]>([]);
+  const [leads, setLeads] = useState<ReviewedLead[]>([]);
   const [forms, setForms] = useState<MetaForm[]>([]);
   const [availableSheets, setAvailableSheets] = useState<string[]>([]);
   const [leadSearch, setLeadSearch] = useState('');
@@ -332,6 +335,7 @@ export default function App() {
         onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
         isMobileOpen={isMobileMenuOpen}
         onCloseMobile={() => setIsMobileMenuOpen(false)}
+        onLogout={onLogout}
       />
 
       {/* Main App Workspace */}
@@ -343,7 +347,11 @@ export default function App() {
               : activeTab === 'campaigns'
               ? 'Campaign Performance'
               : activeTab === 'leads'
-              ? 'Captured Lead Ads'
+              ? 'Leads'
+              : activeTab === 'drafts'
+              ? 'Create Ads'
+              : activeTab === 'site'
+              ? 'Website Check'
               : activeTab === 'analytics'
               ? 'Breakdowns & Analytics'
               : 'Dashboard Settings'
@@ -391,6 +399,7 @@ export default function App() {
               isLoading={isLoadingLeads}
               isSyncing={isSyncingLeads}
               onSyncLeads={handleSyncLeads}
+              onReload={fetchLeads}
               onSearchChange={setLeadSearch}
               onCampaignFilterChange={setSelectedLeadCampaign}
               onFormFilterChange={setSelectedLeadForm}
@@ -401,6 +410,10 @@ export default function App() {
               searchQuery={leadSearch}
             />
           )}
+
+          {activeTab === 'drafts' && <DraftsSection forms={forms} hasGemini={settings?.ready?.gemini} />}
+
+          {activeTab === 'site' && <SiteCheckSection />}
 
           {activeTab === 'analytics' && (
             <AnalyticsSection

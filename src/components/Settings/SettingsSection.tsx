@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ConnectionSettings, TestConnectionResult } from '../../types';
+import { ConnectionsPanel } from './ConnectionsPanel';
 import {
   Key,
   Database,
@@ -209,6 +210,8 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
         </div>
       </div>
 
+      <ConnectionsPanel settings={settings} />
+
       {/* Step-by-Step Setup Guide */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xs space-y-4">
         <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -218,7 +221,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({
 
         <ol className="space-y-4 text-xs text-slate-600 dark:text-slate-300 list-decimal pl-4">
           <li className="pl-1">
-            <strong className="text-slate-900 dark:text-white">Generate System User Token:</strong> Meta Business Settings &gt; System Users &gt; Generate Token with permissions <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">ads_read</code> + <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">leads_retrieval</code> (+ <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">pages_read_engagement</code>). Set as <code className="font-mono text-blue-600">META_ACCESS_TOKEN</code>.
+            <strong className="text-slate-900 dark:text-white">Generate System User Token:</strong> Meta Business Settings &gt; System Users &gt; Generate Token with permissions <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">ads_read</code> + <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">leads_retrieval</code> + <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">pages_read_engagement</code>, plus <code className="bg-slate-100 dark:bg-slate-800 px-1 py-0.5 rounded font-mono">ads_management</code> to send ads from this dashboard. Set as <code className="font-mono text-blue-600">META_ACCESS_TOKEN</code>.
           </li>
           <li className="pl-1">
             <strong className="text-slate-900 dark:text-white">Assign Assets:</strong> Assign your target Ad Account and Page to the System User.
